@@ -202,6 +202,9 @@ Seam the way Finder would (`open -b app.seam.desktop <folder>`). It never embeds
   their JSON-RPC; the client is `src/editor/lsp.ts`. They start only in folders
   the user trusts, since they build the project. TypeScript needs no server: its
   own language service runs in a worker (`src/editor/ts.worker.ts`).
+  References, rename, parameter hints and quick fixes (`src/editor/refactor.ts`) ask
+  whichever of the two answers a file. Their edits land as unsaved changes in each
+  file (`applyEdits` in `lib/store.ts`), never straight on disk, so saving keeps its checks.
   Unlike Seam, Seam Code registers a link scheme (`Info.plist`, read in `link.rs`):
   `seam-code://open?path=<abs>&line=<n>` or `seam-code://file/<abs>:<line>:<col>`.
   Any web page can fire one, so a link only opens a file at a line: keep it that way. `cli.rs` is the `seam-code` command;
