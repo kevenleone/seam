@@ -1,5 +1,3 @@
-import type { EditorView } from '@codemirror/view';
-
 import { diff } from '@codemirror/merge';
 import {
     EditorSelection,
@@ -7,6 +5,7 @@ import {
     type Text,
     type TransactionSpec,
 } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { create } from 'zustand';
 
 import type { HunkRequest } from '../editor/gutter';
@@ -183,21 +182,25 @@ export function showInView(path: null | string): void {
         return;
     }
 
+    const target = pendingReveal;
+
+    pendingReveal = null;
+
     if (viewPath !== path) {
         view.setState(next);
         viewPath = path;
 
         const top = scrolls.get(path) ?? 0;
 
-        requestAnimationFrame(() => view?.scrollDOM.scrollTo({ top }));
+        // Restoring the old scroll would undo a jump to a line, so the jump replaces it.
+        requestAnimationFrame(() =>
+            target ? reveal(target.line, target.column) : view?.scrollDOM.scrollTo({ top }),
+        );
+    } else if (target) {
+        reveal(target.line, target.column);
     }
 
     updateCursor(view.state);
-
-    if (pendingReveal) {
-        reveal(pendingReveal.line, pendingReveal.column);
-        pendingReveal = null;
-    }
 }
 
 export function stateOf(path: string): EditorState | undefined {
@@ -292,10 +295,11 @@ function reveal(line: number, column: number): void {
     const anchor = Math.min(target.from + Math.max(0, column - 1), target.to);
 
     view.dispatch({
-        scrollIntoView: true,
+        effects: EditorView.scrollIntoView(anchor, { y: 'center' }),
         selection: EditorSelection.cursor(anchor),
     });
     view.focus();
+    updateCursor(view.state);
 }
 
 function setDoc(path: string, patch: Partial<DocStatus>): void {
