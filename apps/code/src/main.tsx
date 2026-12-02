@@ -2,6 +2,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { SettingsModal } from './components/settings/SettingsModal';
 import { Welcome } from './components/Welcome';
 import { Workbench } from './components/Workbench';
 import { applyTheme } from './lib/settings';
@@ -9,7 +10,7 @@ import './styles.css';
 
 applyTheme();
 
-// Each window loads index.html with ?view=welcome or ?folder=<path>[&file=<relative path>].
+// Each window loads index.html with ?view=welcome, ?view=settings or ?folder=<path>[&file=<relative path>].
 const params = new URLSearchParams(location.search);
 
 document.addEventListener('contextmenu', (event) => {
@@ -22,7 +23,13 @@ document.addEventListener('contextmenu', (event) => {
 
 createRoot(document.getElementById('root')!).render(
     <StrictMode>
-        {params.get('folder') ? <Workbench file={params.get('file')} /> : <Welcome />}
+        {params.get('folder') ? (
+            <Workbench file={params.get('file')} />
+        ) : params.get('view') === 'settings' ? (
+            <SettingsModal standalone />
+        ) : (
+            <Welcome />
+        )}
     </StrictMode>,
 );
 

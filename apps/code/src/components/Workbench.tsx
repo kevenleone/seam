@@ -22,9 +22,9 @@ import {
 import { BottomPanel } from './BottomPanel';
 import { DialogLayer } from './DialogLayer';
 import { Breadcrumbs, EditorPane, StatusBar, Tabs } from './Editor';
-import { Icon, type IconName } from './Icon';
+import { CodeMark, Icon, type IconName } from './Icon';
 import { Palette } from './Palette';
-import { SettingsSheet } from './SettingsSheet';
+import { SettingsModal } from './settings/SettingsModal';
 import { Sidebar } from './Sidebar';
 import { ToastView } from './ToastView';
 
@@ -171,7 +171,7 @@ export function Workbench({ file }: { file: null | string }): ReactElement {
                 data-tauri-drag-region
             >
                 <span className="flex items-center gap-2 font-semibold" data-tauri-drag-region>
-                    <CodeMark />
+                    <CodeMark size={22} />
                     Seam Code
                 </span>
                 {name ? (
@@ -287,42 +287,10 @@ export function Workbench({ file }: { file: null | string }): ReactElement {
             </div>
             <StatusBar />
             <Palette />
-            <SettingsSheet />
+            <SettingsModal />
             <DialogLayer />
             <ToastView />
         </div>
-    );
-}
-
-/** Seam Code's mark: the app icon's brackets and slash, drawn on the panel. */
-function CodeMark(): ReactElement {
-    return (
-        <svg aria-hidden="true" height="22" viewBox="0 0 100 100" width="22">
-            <rect
-                fill="var(--control)"
-                height="100"
-                rx="22"
-                stroke="var(--control-line)"
-                width="100"
-            />
-            <path
-                d="M37 31L22 50l15 19"
-                fill="none"
-                stroke="var(--add)"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="7"
-            />
-            <path
-                d="M63 31l15 19-15 19"
-                fill="none"
-                stroke="var(--del)"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="7"
-            />
-            <path d="M55 27L45 73" stroke="var(--accent)" strokeLinecap="round" strokeWidth="6" />
-        </svg>
     );
 }
 

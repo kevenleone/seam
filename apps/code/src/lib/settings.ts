@@ -112,13 +112,19 @@ export function rememberFolder(root: string): void {
     updateSettings({ recentFolders });
 }
 
-export function useSettings(): Settings {
-    return useSyncExternalStore(
-        (listener) => {
-            listeners.add(listener);
+export function restoreDefaults(): void {
+    updateSettings({
+        ...DEFAULT_SETTINGS,
+        recentFolders: current.recentFolders,
+    });
+}
 
-            return () => listeners.delete(listener);
-        },
-        () => current,
-    );
+export function useSettings(): Settings {
+    return useSyncExternalStore(subscribeSettings, () => current);
+}
+
+function subscribeSettings(listener: () => void): () => void {
+    listeners.add(listener);
+
+    return () => listeners.delete(listener);
 }

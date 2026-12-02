@@ -17,6 +17,37 @@ const OWN = {
 
 export type IconName = keyof typeof OWN | SeamIconName;
 
+export function CodeMark({ size }: { size: number }): ReactElement {
+    return (
+        <svg aria-hidden="true" height={size} viewBox="0 0 100 100" width={size}>
+            <rect
+                fill="var(--control)"
+                height="100"
+                rx="22"
+                stroke="var(--control-line)"
+                width="100"
+            />
+            <path
+                d="M37 31L22 50l15 19"
+                fill="none"
+                stroke="var(--add)"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="7"
+            />
+            <path
+                d="M63 31l15 19-15 19"
+                fill="none"
+                stroke="var(--del)"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="7"
+            />
+            <path d="M55 27L45 73" stroke="var(--accent)" strokeLinecap="round" strokeWidth="6" />
+        </svg>
+    );
+}
+
 export function Icon({
     className,
     name,
