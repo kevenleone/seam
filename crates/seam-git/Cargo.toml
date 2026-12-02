@@ -1,0 +1,13 @@
+[package]
+name = "seam-git"
+version = "0.1.0"
+description = "Seam's git engine: every read and write shells out to the user's own git"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tokio = { version = "1", features = ["process", "io-util", "sync", "time", "macros", "rt-multi-thread", "fs"] }
+uuid = { version = "1", features = ["v4"] }
