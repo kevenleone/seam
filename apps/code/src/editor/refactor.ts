@@ -22,9 +22,10 @@ interface Menu {
     selected: number;
 }
 
-const providerFacet = Facet.define<Refactorer, null | Refactorer>({
+export const providerFacet = Facet.define<Refactorer, null | Refactorer>({
     combine: (values) => values[0] ?? null,
 });
+
 const hooksFacet = Facet.define<IntelligenceHooks, IntelligenceHooks | null>({
     combine: (values) => values[0] ?? null,
 });

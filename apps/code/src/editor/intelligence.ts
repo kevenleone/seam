@@ -31,6 +31,14 @@ export interface HoverInfo {
     to: number;
 }
 
+export interface InlayHint {
+    kind: 'other' | 'parameter' | 'type';
+    label: string;
+    paddingLeft: boolean;
+    paddingRight: boolean;
+    pos: number;
+}
+
 export interface IntelligenceHooks {
     onDefinition: (definition: Definition) => void;
     /** Applies edits across files as unsaved changes; false if any could not be applied. */
@@ -52,6 +60,7 @@ export interface Problem {
 /** What F2, ⇧F12, ⌘. and parameter hints ask of a language, whichever answers them. */
 export interface Refactorer {
     codeActions: (view: EditorView, from: number, to: number) => Promise<CodeAction[]>;
+    inlayHints: (view: EditorView, from: number, to: number) => Promise<InlayHint[]>;
     /** The span to rename and its current name, or why it can't be renamed. */
     prepareRename: (view: EditorView, pos: number) => Promise<RenameTarget | string>;
     references: (view: EditorView, pos: number) => Promise<Reference[]>;
@@ -100,6 +109,16 @@ export interface TextEdit {
 export interface TextPosition {
     character: number;
     line: number;
+}
+
+/** A symbol found anywhere in the folder; 1-based, like Definition. */
+export interface WorkspaceSymbol {
+    column: number;
+    container: string;
+    kind: string;
+    line: number;
+    name: string;
+    path: string;
 }
 
 export const COMPLETION_TYPES: Record<string, Completion['type']> = {

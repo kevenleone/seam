@@ -317,6 +317,39 @@ function answer(request: TsRequest): unknown {
             };
         }
 
+        case 'inlayHints': {
+            const length = Math.max(0, request.to - request.from);
+
+            return service
+                .provideInlayHints(path, { length, start: request.from }, INLAY_PREFERENCES)
+                .map((hint) => ({
+                    kind:
+                        hint.kind === ts.InlayHintKind.Parameter
+                            ? 'parameter'
+                            : hint.kind === ts.InlayHintKind.Type
+                              ? 'type'
+                              : 'other',
+                    label: hint.displayParts
+                        ? hint.displayParts.map((part) => part.text).join('')
+                        : hint.text,
+                    paddingLeft: hint.whitespaceBefore ?? false,
+                    paddingRight: hint.whitespaceAfter ?? false,
+                    pos: hint.position,
+                }));
+        }
+
+        case 'navigateTo':
+            return service
+                .getNavigateToItems(request.search, 200, undefined, true)
+                .filter((item) => !item.fileName.startsWith(LIB_ROOT))
+                .map((item) => ({
+                    ...location(item),
+                    container: item.containerName,
+                    kind: item.kind,
+                    name: item.name,
+                    path: item.fileName.slice(1),
+                }));
+
         case 'open':
             roots.add(path);
             setFile(path, request.text);
@@ -406,6 +439,16 @@ const FORMAT: ts.FormatCodeSettings = {
     convertTabsToSpaces: true,
     indentSize: 4,
     tabSize: 4,
+};
+
+const INLAY_PREFERENCES: ts.UserPreferences = {
+    includeInlayEnumMemberValueHints: true,
+    includeInlayFunctionLikeReturnTypeHints: true,
+    includeInlayParameterNameHints: 'literals',
+    includeInlayParameterNameHintsWhenArgumentMatchesName: false,
+    includeInlayPropertyDeclarationTypeHints: true,
+    includeInlayVariableTypeHints: true,
+    includeInlayVariableTypeHintsWhenTypeMatchesName: false,
 };
 
 const PREFERENCES: ts.UserPreferences = {

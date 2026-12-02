@@ -33,6 +33,7 @@ import type { IntelligenceHooks } from './intelligence';
 import { inlineBlame } from './blame';
 import { flashField } from './flash';
 import { baseCompartment, baseFacet, changeGutter, hunkHandler, type HunkRequest } from './gutter';
+import { inlayHints } from './inlayHints';
 import { languageFor } from './languages';
 import { languageServerCompletions, languageServerSupport, serverLanguageFor } from './lsp';
 import { pathFacet } from './path';
@@ -133,6 +134,7 @@ function optionExtensions(settings: Settings, indent: Indent): Extension {
     return [
         settings.wordWrap ? EditorView.lineWrapping : [],
         settings.inlineBlame ? inlineBlame : [],
+        settings.inlayHints ? inlayHints : [],
         EditorState.tabSize.of(indent.size),
         indentUnit.of(indent.tabs ? '\t' : ' '.repeat(indent.size)),
         EditorView.theme({ '&': { fontSize: `${settings.fontSize}px` } }),

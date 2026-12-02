@@ -1,5 +1,9 @@
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { WorkspaceSymbol } from '../editor/intelligence';
+
+import { serverWorkspaceSymbols } from '../editor/lsp';
+import { isTypeScript, typescriptWorkspaceSymbols } from '../editor/typescript';
 import { api } from '../lib/api';
 import { COMMANDS, runCommand } from '../lib/commands';
 import { fuzzyFilter } from '../lib/fuzzy';
@@ -23,14 +27,20 @@ interface Item {
     run: () => void;
 }
 
-const PREFIX: Record<string, PaletteMode> = { ':': 'line', '@': 'symbols', '>': 'commands' };
+const PREFIX: Record<string, PaletteMode> = {
+    ':': 'line',
+    '@': 'symbols',
+    '#': 'workspace',
+    '>': 'commands',
+};
 const PLACEHOLDER: Record<PaletteMode, string> = {
     commands: 'Run a command',
-    files: 'Go to file — type > for commands, @ for symbols, : for a line',
+    files: 'Go to file — type > for commands, @ or # for symbols, : for a line',
     line: 'Go to line, or line:column',
     new: '',
     recent: 'Open a folder you worked in before',
     symbols: 'Go to symbol in this file',
+    workspace: 'Go to symbol in the folder',
 };
 
 export function Palette(): null | ReactElement {
@@ -59,9 +69,11 @@ function PaletteBox({
             ? '>'
             : openedAs === 'symbols'
               ? '@'
-              : openedAs === 'line'
-                ? ':'
-                : '';
+              : openedAs === 'workspace'
+                ? '#'
+                : openedAs === 'line'
+                  ? ':'
+                  : '';
     const [text, setText] = useState(prefix + initial);
     const [selected, setSelected] = useState(0);
     const list = useRef<HTMLUListElement>(null);
@@ -72,6 +84,31 @@ function PaletteBox({
     const { recentFolders } = useSettings();
     const mode: PaletteMode = openedAs === 'recent' ? 'recent' : (PREFIX[text[0]] ?? 'files');
     const query = mode === 'files' || mode === 'recent' ? text : text.slice(1);
+    const [found, setFound] = useState<{ query: string; symbols: WorkspaceSymbol[] } | null>(null);
+
+    useEffect(() => {
+        if (mode !== 'workspace' || !query.trim()) {
+            return;
+        }
+
+        let live = true;
+        const scripts = entries.some((entry) => !entry.dir && isTypeScript(entry.path));
+        const timer = window.setTimeout(() => {
+            void Promise.all([
+                scripts ? typescriptWorkspaceSymbols(query).catch(() => []) : [],
+                serverWorkspaceSymbols(query).catch(() => []),
+            ]).then((lists) => {
+                if (live) {
+                    setFound({ query, symbols: lists.flat() });
+                }
+            });
+        }, 150);
+
+        return () => {
+            live = false;
+            window.clearTimeout(timer);
+        };
+    }, [entries, mode, query]);
 
     const items = useMemo((): Item[] => {
         if (mode === 'recent') {
@@ -110,6 +147,18 @@ function PaletteBox({
                     run: () => void openFile(active!, { column: column || 1, line }),
                 },
             ];
+        }
+
+        if (mode === 'workspace') {
+            return fuzzyFilter(query, found?.symbols ?? [], (symbol) => symbol.name)
+                .slice(0, 200)
+                .map((symbol) => ({
+                    detail: `${symbol.kind}${symbol.container ? ` in ${symbol.container}` : ''} · ${symbol.path}:${symbol.line}`,
+                    id: `${symbol.path}:${symbol.line}:${symbol.column}:${symbol.name}`,
+                    label: symbol.name,
+                    run: () =>
+                        void openFile(symbol.path, { column: symbol.column, line: symbol.line }),
+                }));
         }
 
         if (mode === 'symbols') {
@@ -157,7 +206,7 @@ function PaletteBox({
                 };
             },
         );
-    }, [active, entries, mode, query, recent, recentFolders, root]);
+    }, [active, entries, found, mode, query, recent, recentFolders, root]);
 
     useEffect(() => setSelected(0), [text]);
 
@@ -242,7 +291,17 @@ function PaletteBox({
                             ) : null}
                         </li>
                     ))}
-                    {!items.length ? <li className="px-2.5 py-2 text-muted">No matches</li> : null}
+                    {!items.length ? (
+                        <li className="px-2.5 py-2 text-muted">
+                            {mode !== 'workspace'
+                                ? 'No matches'
+                                : !query.trim()
+                                  ? 'Type a name to search the whole folder'
+                                  : found?.query !== query
+                                    ? 'Searching…'
+                                    : 'No matches'}
+                        </li>
+                    ) : null}
                 </ul>
             </div>
         </div>

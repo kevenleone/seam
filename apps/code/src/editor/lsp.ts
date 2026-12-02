@@ -19,6 +19,7 @@ import {
     definitionNavigation,
     fallbackCompletions,
     type HoverInfo,
+    type InlayHint,
     type IntelligenceHooks,
     type Problem,
     type Refactorer,
@@ -26,6 +27,7 @@ import {
     type ServerStatus,
     type SignatureInfo,
     type TextEdit,
+    type WorkspaceSymbol,
 } from './intelligence';
 import { refactorTools } from './refactor';
 
@@ -36,6 +38,7 @@ interface Client {
     capabilities: {
         codeActionProvider?: { resolveProvider?: boolean } | boolean;
         completionProvider?: { resolveProvider?: boolean; triggerCharacters?: string[] };
+        inlayHintProvider?: unknown;
         renameProvider?: { prepareProvider?: boolean } | boolean;
     };
     diagnostics: Map<string, LspDiagnostic[]>;
@@ -320,6 +323,36 @@ export function languageServerSupport(
     ];
 }
 
+const SYMBOL_KINDS = [
+    '',
+    'file',
+    'module',
+    'namespace',
+    'package',
+    'class',
+    'method',
+    'property',
+    'field',
+    'constructor',
+    'enum',
+    'interface',
+    'function',
+    'variable',
+    'constant',
+    'string',
+    'number',
+    'boolean',
+    'array',
+    'object',
+    'key',
+    'null',
+    'enum member',
+    'struct',
+    'event',
+    'operator',
+    'type parameter',
+];
+
 /** Starts a stopped or missing server again, say after installing it. */
 export function restartServer(language: ServerLanguage): void {
     clients.delete(language);
@@ -336,6 +369,40 @@ export function serverLanguageFor(path: string): null | ServerLanguage {
           : extension === 'py' || extension === 'pyi'
             ? 'python'
             : null;
+}
+
+/** Symbols matching `query` from the servers already running; none is started for this. */
+export async function serverWorkspaceSymbols(query: string): Promise<WorkspaceSymbol[]> {
+    const lists = await Promise.all(
+        [...running.values()].map((client) =>
+            request(client, 'workspace/symbol', { query }).catch(() => null),
+        ),
+    );
+    const symbols: WorkspaceSymbol[] = [];
+
+    for (const list of lists) {
+        for (const item of (list ?? []) as {
+            containerName?: string;
+            kind: number;
+            location: { range?: Range; uri: string };
+            name: string;
+        }[]) {
+            const path = await relativePath(item.location.uri);
+
+            if (path) {
+                symbols.push({
+                    column: (item.location.range?.start.character ?? 0) + 1,
+                    container: item.containerName ?? '',
+                    kind: SYMBOL_KINDS[item.kind] ?? '',
+                    line: (item.location.range?.start.line ?? 0) + 1,
+                    name: item.name,
+                    path,
+                });
+            }
+        }
+    }
+
+    return symbols;
 }
 
 /** Lets this folder's language servers run, then starts the ones its open files need. */
@@ -611,6 +678,36 @@ function refactorer(path: string, language: ServerLanguage): Refactorer {
                 preferred: action.isPreferred,
                 run: () => runCodeAction(server, action),
                 title: action.title,
+            }));
+        },
+        inlayHints: async (view, from, to) => {
+            const server = await client(view);
+
+            if (!server.capabilities.inlayHintProvider) {
+                return [];
+            }
+
+            const doc = view.state.doc;
+            const found = ((await request(server, 'textDocument/inlayHint', {
+                range: { end: positionOf(doc, to), start: positionOf(doc, from) },
+                textDocument: { uri: uriOf(path) },
+            })) ?? []) as {
+                kind?: number;
+                label: { value: string }[] | string;
+                paddingLeft?: boolean;
+                paddingRight?: boolean;
+                position: Position;
+            }[];
+
+            return found.map((hint): InlayHint => ({
+                kind: hint.kind === 1 ? 'type' : hint.kind === 2 ? 'parameter' : 'other',
+                label:
+                    typeof hint.label === 'string'
+                        ? hint.label
+                        : hint.label.map((part) => part.value).join(''),
+                paddingLeft: hint.paddingLeft ?? false,
+                paddingRight: hint.paddingRight ?? false,
+                pos: offsetOf(doc, hint.position),
             }));
         },
         prepareRename: async (view, pos) => {
@@ -916,6 +1013,7 @@ async function start(language: ServerLanguage): Promise<Client | null> {
                     },
                     definition: { linkSupport: true },
                     hover: { contentFormat: ['markdown', 'plaintext'] },
+                    inlayHint: {},
                     publishDiagnostics: {},
                     references: {},
                     rename: { prepareSupport: true },
@@ -932,6 +1030,7 @@ async function start(language: ServerLanguage): Promise<Client | null> {
                 workspace: {
                     applyEdit: true,
                     configuration: true,
+                    symbol: {},
                     workspaceEdit: { documentChanges: true },
                     workspaceFolders: true,
                 },

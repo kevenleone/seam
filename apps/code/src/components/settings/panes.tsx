@@ -203,6 +203,16 @@ export function GeneralPane(): ReactElement {
                 />
             </Row>
             <Row
+                desc="Inferred types, return types and parameter names, drawn faintly in the code."
+                title="Inlay hints"
+            >
+                <Toggle
+                    label="Inlay hints"
+                    on={settings.inlayHints}
+                    onChange={(inlayHints) => updateSettings({ inlayHints })}
+                />
+            </Row>
+            <Row
                 desc="Who last changed the line the cursor is on, and when, faint at its end."
                 title="Inline blame"
             >
