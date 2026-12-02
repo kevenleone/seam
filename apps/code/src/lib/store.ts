@@ -10,11 +10,12 @@ import {
 import { create } from 'zustand';
 
 import type { HunkRequest } from '../editor/gutter';
-import type { Definition, Problem } from '../editor/typescript';
+import type { Definition, Problem, ServerStatus } from '../editor/intelligence';
 import type { Entry, Eol, FsChanged, GitState, Query, SearchResult } from './types';
 
 import { canFormat, format, type PrettierConfig, readPrettierConfig } from '../editor/format';
 import { baseFacet, baseFor } from '../editor/gutter';
+import { closeServerFile, installServer, type ServerLanguage, trustFolder } from '../editor/lsp';
 import { createState, type Indent, reconfigure } from '../editor/setup';
 import { closeTypeScriptFile, forgetTypeScriptFiles } from '../editor/typescript';
 import { api } from './api';
@@ -68,6 +69,8 @@ interface CodeState {
     problems: Record<string, Problem[]>;
     root: string;
     search: SearchState;
+    /** Each language server's state, by language. */
+    servers: Record<string, ServerStatus>;
     settingsOpen: boolean;
     side: Side;
     sideOpen: boolean;
@@ -120,6 +123,7 @@ export const useCode = create<CodeState>(() => ({
         replace: '',
         result: null,
     },
+    servers: {},
     settingsOpen: false,
     side: 'files',
     sideOpen: true,
@@ -237,9 +241,7 @@ function onChange(path: string, state: EditorState): void {
 
 function onDefinition(definition: Definition): void {
     if (!definition.path) {
-        showToast(
-            'That is defined in TypeScript’s built-in library, which isn’t a file in this folder.',
-        );
+        showToast('That is defined outside this folder, in a library or the toolchain.');
 
         return;
     }
@@ -259,6 +261,25 @@ function onProblems(path: string, found: Problem[]): void {
     const { [path]: _previous, ...rest } = problems;
 
     set({ problems: found.length ? { ...rest, [path]: found } : rest });
+}
+
+function onServer(language: string, status: null | ServerStatus): void {
+    const { [language]: previous, ...rest } = get().servers;
+
+    if (status?.state === 'untrusted' && previous?.state !== 'untrusted') {
+        showToast(
+            `Turn on ${status.name} for hover details, go to definition, completions and problems? It builds this folder’s project, which runs the project’s own build scripts.`,
+            undefined,
+            { label: 'Turn on', run: () => void trustFolder() },
+        );
+    } else if (status?.state === 'missing' && previous?.state !== 'missing') {
+        showToast(status.detail ?? `${status.name} isn’t installed.`, undefined, {
+            label: 'Install',
+            run: () => void installServer(language as ServerLanguage),
+        });
+    }
+
+    set({ servers: status ? { ...rest, [language]: status } : rest });
 }
 
 function reveal(line: number, column: number): void {
@@ -319,6 +340,7 @@ const hooks = {
             updateCursor(state);
         }
     },
+    onServer,
 };
 
 export function activate(path: string): void {
@@ -568,6 +590,7 @@ function forget(path: string): void {
     scrolls.delete(path);
     clearDraft(path);
     closeTypeScriptFile(path);
+    closeServerFile(path);
     onProblems(path, []);
 
     const { [path]: _doc, ...docs } = get().docs;

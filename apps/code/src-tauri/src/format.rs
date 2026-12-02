@@ -127,7 +127,7 @@ pub async fn format(root: &Path, relative: &str, text: &str) -> Formatted {
     }
 }
 
-fn which(tool: &str, search_path: &str, root: &Path) -> Option<PathBuf> {
+pub(crate) fn which(tool: &str, search_path: &str, root: &Path) -> Option<PathBuf> {
     search_path
         .split(':')
         .map(PathBuf::from)

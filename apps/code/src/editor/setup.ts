@@ -28,17 +28,17 @@ import {
 } from '@codemirror/view';
 
 import type { Settings } from '../lib/settings';
+import type { IntelligenceHooks } from './intelligence';
 
 import { baseCompartment, baseFacet, changeGutter, hunkHandler, type HunkRequest } from './gutter';
 import { languageFor } from './languages';
+import { languageServerCompletions, languageServerSupport, serverLanguageFor } from './lsp';
 import { editorTheme, highlight } from './theme';
-import { type Definition, isTypeScript, type Problem, typescriptSupport } from './typescript';
+import { isTypeScript, typescriptCompletions, typescriptSupport } from './typescript';
 
-export interface EditorHooks {
+export interface EditorHooks extends IntelligenceHooks {
     onChange: (path: string, state: EditorState) => void;
-    onDefinition: (definition: Definition) => void;
     onHunk: (request: HunkRequest) => void;
-    onProblems: (path: string, problems: Problem[]) => void;
     onSelection: (path: string, state: EditorState) => void;
 }
 
@@ -62,6 +62,13 @@ export function createState(
     isReadOnly: boolean,
 ): EditorState {
     const language = languageFor(path);
+    const server = serverLanguageFor(path);
+    const typescript = isTypeScript(path);
+    const completions = typescript
+        ? typescriptCompletions(path)
+        : server
+          ? languageServerCompletions(path, server)
+          : null;
 
     return EditorState.create({
         doc: text,
@@ -79,7 +86,10 @@ export function createState(
             indentOnInput(),
             bracketMatching(),
             closeBrackets(),
-            autocompletion({ activateOnTyping: true }),
+            autocompletion({
+                activateOnTyping: true,
+                override: completions ? [completions] : undefined,
+            }),
             rectangularSelection(),
             crosshairCursor(),
             highlightActiveLine(),
@@ -97,7 +107,11 @@ export function createState(
             editorTheme,
             highlight,
             language ? language.extension() : [],
-            isTypeScript(path) ? typescriptSupport(path, hooks) : [],
+            typescript
+                ? typescriptSupport(path, hooks)
+                : server
+                  ? languageServerSupport(path, server, hooks)
+                  : [],
             baseCompartment.of(baseFacet.of(base)),
             hunkHandler.of(hooks.onHunk),
             options.of(optionExtensions(settings, indent)),

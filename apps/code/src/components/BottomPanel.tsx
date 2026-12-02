@@ -103,11 +103,7 @@ function ProblemList(): ReactElement {
     );
 
     if (!entries.length) {
-        return (
-            <p className="m-0 px-4 py-2 text-muted">
-                No problems in the open TypeScript and JavaScript files.
-            </p>
-        );
+        return <p className="m-0 px-4 py-2 text-muted">No problems in the open files.</p>;
     }
 
     return (

@@ -1,8 +1,11 @@
 import { EditorView } from '@codemirror/view';
 import { type ReactElement, useEffect, useLayoutEffect, useRef } from 'react';
 
+import type { ServerStatus } from '../editor/intelligence';
+
 import { hunkLines, revertChunk } from '../editor/gutter';
 import { languageFor } from '../editor/languages';
+import { installServer, restartServer, serverLanguageFor, trustFolder } from '../editor/lsp';
 import { runCommand } from '../lib/commands';
 import { useSettings } from '../lib/settings';
 import {
@@ -98,6 +101,7 @@ export function StatusBar(): ReactElement {
     const cursor = useCode((state) => state.cursor);
     const docs = useCode((state) => state.docs);
     const problems = useCode((state) => state.problems);
+    const servers = useCode((state) => state.servers);
     const settings = useSettings();
     const dirty = Object.values(docs).filter((status) => status.dirty).length;
     const meta = active ? fileMeta(active) : undefined;
@@ -165,6 +169,7 @@ export function StatusBar(): ReactElement {
                     ) : null}
                     <span className={plain}>{meta?.bom ? 'UTF-8 with BOM' : 'UTF-8'}</span>
                     <span className={plain}>{meta?.eol === 'crlf' ? 'CRLF' : 'LF'}</span>
+                    <ServerItem className={item} path={active} servers={servers} />
                     <span className={plain}>{language}</span>
                     <button
                         className={item}
@@ -394,5 +399,48 @@ function HunkPopover(): null | ReactElement {
                 ))}
             </pre>
         </div>
+    );
+}
+
+function ServerItem({
+    className,
+    path,
+    servers,
+}: {
+    className: string;
+    path: string;
+    servers: Record<string, ServerStatus>;
+}): null | ReactElement {
+    const language = serverLanguageFor(path);
+    const server = language ? servers[language] : undefined;
+
+    if (!language || !server) {
+        return null;
+    }
+
+    const views: Record<ServerStatus['state'], [string, string, () => void]> = {
+        busy: [`${server.name}: ${server.detail ?? 'working'}…`, '', () => undefined],
+        installing: [`Installing ${server.name}…`, '', () => undefined],
+        missing: [`Install ${server.name}`, 'text-warn', () => void installServer(language)],
+        ready: [`${server.name} ✓`, '', () => undefined],
+        starting: [`${server.name}…`, '', () => undefined],
+        stopped: [`${server.name} stopped`, 'text-del', () => restartServer(language)],
+        untrusted: [`Turn on ${server.name}`, 'text-accent', () => void trustFolder()],
+    };
+    const [label, tone, run] = views[server.state];
+
+    return (
+        <button
+            className={`${className} max-w-[260px] truncate ${tone}`}
+            onClick={run}
+            title={
+                server.state === 'stopped'
+                    ? `${server.detail ?? ''}\nClick to start it again.`
+                    : (server.detail ?? server.name)
+            }
+            type="button"
+        >
+            {label}
+        </button>
     );
 }
