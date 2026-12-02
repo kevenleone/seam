@@ -40,6 +40,8 @@ jobs:
 
             - run: pnpm build
 
+            - run: pnpm code:web:build
+
     rust:
         name: Rust (fmt, clippy, tests)
         # macOS: the engine shells out to git and the login shell the way it does on users' Macs.
@@ -60,21 +62,30 @@ jobs:
 
             - uses: swatinem/rust-cache@v2
               with:
-                  workspaces: src-tauri -> target
+                  workspaces: |
+                      src-tauri -> target
+                      apps/code/src-tauri -> target
+                      crates/seam-git -> target
+                      crates/seam-launch -> target
 
             - run: pnpm install --frozen-lockfile
 
-            # tauri::generate_context! embeds dist/, so it has to exist before cargo compiles.
+            # tauri::generate_context! embeds dist/, so both apps' dist/ must exist before cargo compiles.
             - run: pnpm build
 
+            - run: pnpm code:web:build
+
             - name: cargo fmt
-              working-directory: src-tauri
-              run: cargo fmt --check
+              run: |
+                  for crate in crates/seam-git crates/seam-launch src-tauri apps/code/src-tauri; do
+                      (cd "$crate" && cargo fmt --check)
+                  done
 
             - name: cargo clippy
-              working-directory: src-tauri
-              run: cargo clippy --all-targets -- -D warnings
+              run: |
+                  for crate in crates/seam-git crates/seam-launch src-tauri apps/code/src-tauri; do
+                      (cd "$crate" && cargo clippy --all-targets -- -D warnings)
+                  done
 
             - name: cargo test
-              working-directory: src-tauri
-              run: cargo test
+              run: pnpm test

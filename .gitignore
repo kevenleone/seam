@@ -2,6 +2,9 @@ node_modules/
 dist/
 src-tauri/target/
 src-tauri/gen/
+apps/code/src-tauri/target/
+apps/code/src-tauri/gen/
+crates/*/target/
 .DS_Store
 *.log
 bun.lock
