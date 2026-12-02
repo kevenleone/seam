@@ -1,0 +1,38 @@
+[package]
+name = "seam-code"
+version = "0.1.0"
+description = "Seam Code — an editor for everyday work, without AI"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+name = "seam_code_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+seam-git = { path = "../../../crates/seam-git" }
+seam-launch = { path = "../../../crates/seam-launch" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["process", "io-util", "time", "macros", "rt-multi-thread", "fs"] }
+notify-debouncer-mini = "0.7"
+ignore = "0.4"
+regex = "1"
+trash = "5"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# Same reason as Seam's: the macOS 27 toolchain's `strip` writes Mach-O files dyld refuses.
+[profile.release]
+strip = false
+
+[profile.release.build-override]
+strip = false
