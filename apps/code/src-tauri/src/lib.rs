@@ -27,6 +27,7 @@ use git::GitState;
 use watch::Watchers;
 
 const WELCOME: &str = "welcome";
+const SETTINGS: &str = "settings";
 const SEAM_BUNDLE_ID: &str = "app.seam.desktop";
 
 /// The app background (`--app` in Seam Dark), painted before the page loads.
@@ -107,6 +108,27 @@ fn build_window(
         .map_err(|error| error.to_string())
 }
 
+fn show_settings(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(SETTINGS) {
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let _ = build_window(
+        app,
+        SETTINGS,
+        "index.html?view=settings".into(),
+        "Seam Code Settings",
+        (1000.0, 700.0),
+    )
+    .map(|window| window.center());
+}
+
+#[tauri::command]
+fn open_settings_window(app: AppHandle) {
+    show_settings(&app);
+}
+
 fn show_welcome(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WELCOME) {
         let _ = window.show();
@@ -118,7 +140,7 @@ fn show_welcome(app: &AppHandle) {
         WELCOME,
         "index.html?view=welcome".into(),
         "Seam Code",
-        (760.0, 520.0),
+        (780.0, 480.0),
     );
 }
 
@@ -359,6 +381,16 @@ fn open_recent(app: AppHandle, path: String) {
     spawn_open(&app, PathBuf::from(path));
 }
 
+#[tauri::command]
+fn reveal_folder(path: String) {
+    if Path::new(&path).is_dir() {
+        let _ = std::process::Command::new("open")
+            .arg("-R")
+            .arg(&path)
+            .spawn();
+    }
+}
+
 // MARK: Menu
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -483,7 +515,8 @@ fn on_menu(app: &AppHandle, id: &str) {
             Some(window) => {
                 let _ = window.emit_to(window.label(), "menu", id);
             }
-            None if matches!(id, "settings" | "new-file" | "open-recent") => show_welcome(app),
+            None if id == "settings" => show_settings(app),
+            None if matches!(id, "new-file" | "open-recent") => show_welcome(app),
             None => {}
         },
     }
@@ -534,6 +567,8 @@ pub fn run() {
             watch_folder,
             open_folder_dialog,
             open_recent,
+            open_settings_window,
+            reveal_folder,
             launcher::cli_status,
             launcher::set_cli_installed,
         ])

@@ -26,9 +26,11 @@ export const api = {
     openFolderDialog: (): Promise<void> => invoke('open_folder_dialog'),
     openInSeam: (): Promise<void> => invoke('open_in_seam'),
     openRecent: (path: string): Promise<void> => invoke('open_recent', { path }),
+    openSettingsWindow: (): Promise<void> => invoke('open_settings_window'),
     readFile: (path: string): Promise<Content> => invoke('read_file', { path }),
     readTexts: (paths: string[]): Promise<(null | string)[]> => invoke('read_texts', { paths }),
     renamePath: (from: string, to: string): Promise<void> => invoke('rename_path', { from, to }),
+    revealFolder: (path: string): Promise<void> => invoke('reveal_folder', { path }),
     searchFiles: (query: Query): Promise<SearchResult> => invoke('search_files', { query }),
     setCliInstalled: (installed: boolean): Promise<CliStatus> =>
         invoke('set_cli_installed', { installed }),
