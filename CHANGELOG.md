@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.14.0](https://github.com/kevenleone/seam/compare/v0.13.0...v0.14.0) (2026-12-02)
+
+
+### Features
+
+* **code:** open files at a line from seam-code:// links ([92e84f2](https://github.com/kevenleone/seam/commit/92e84f2ebe2bfb29afbe0f0279446b2fc4fba458))
+
+
+### Documentation
+
+* describe Seam Code's link scheme ([7e2b643](https://github.com/kevenleone/seam/commit/7e2b643cd6254b53fb302ed85da1a220477d918f))
+
 ## [0.13.0](https://github.com/kevenleone/seam/compare/v0.12.0...v0.13.0) (2026-12-02)
 
 
