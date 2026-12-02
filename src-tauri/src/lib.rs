@@ -2,7 +2,6 @@ pub mod ai;
 pub mod cli;
 pub mod explain;
 pub mod forge;
-pub mod git;
 pub mod handoff;
 pub mod mcp;
 mod notify;
@@ -11,6 +10,8 @@ mod prefs;
 pub mod review;
 mod tray;
 pub mod visual;
+
+pub use seam_git as git;
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
