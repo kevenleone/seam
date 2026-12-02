@@ -13,7 +13,7 @@ later); build toward that, not away from it.
 The principles that decide arguments, in the order they usually come up:
 
 - **Git is the engine.** Every read and write shells out to the git the user
-  already has (`src-tauri/src/git/process.rs`), so their config, hooks,
+  already has (`crates/seam-git/src/process.rs`), so their config, hooks,
   credential helpers and SSH behave exactly as in Terminal. Do not add libgit2
   or reimplement a git operation in Rust or TypeScript.
 - **Every action is undoable, or says it isn't.** A mutating method in
@@ -36,15 +36,17 @@ to work on it.
 
 `pnpm` only.
 
-| Command                      | What it does                                                                                  |
-| ---------------------------- | --------------------------------------------------------------------------------------------- |
-| `pnpm app:dev`               | Run the app with hot reload as **Seam Dev** (Vite on port 1420 plus the Tauri window).        |
-| `pnpm test`                  | `cargo test`: parser unit tests and integration tests against throwaway git repos.            |
-| `pnpm lint`                  | ESLint. It passes clean; keep it that way.                                                    |
-| `pnpm format`                | Prettier over everything. Required before committing.                                         |
-| `pnpm typecheck`             | Typecheck the renderer.                                                                       |
-| `cargo fmt` / `cargo clippy` | In `src-tauri/`. CI runs `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`. |
-| `pnpm app:build`             | Release `.app` and `.dmg` in `src-tauri/target/release/bundle/`.                              |
+| Command                      | What it does                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `pnpm app:dev`               | Run the app with hot reload as **Seam Dev** (Vite on port 1420 plus the Tauri window).      |
+| `pnpm test`                  | `cargo test` in every crate: parsers, and integration tests against throwaway git repos.    |
+| `pnpm lint`                  | ESLint. It passes clean; keep it that way.                                                  |
+| `pnpm format`                | Prettier over everything. Required before committing.                                       |
+| `pnpm typecheck`             | Typecheck the renderer.                                                                     |
+| `cargo fmt` / `cargo clippy` | In each crate. CI runs `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`. |
+| `pnpm code:dev`              | Run **Seam Code Dev** (Vite on port 1421). `pnpm code:dev -- -- <folder>` opens a folder.   |
+| `pnpm code:build`            | Release Seam Code in `apps/code/src-tauri/target/release/bundle/`.                          |
+| `pnpm app:build`             | Release `.app` and `.dmg` in `src-tauri/target/release/bundle/`.                            |
 
 `pnpm app:dev` merges `src-tauri/tauri.dev.conf.json` over the release config:
 its own name, identifier (`app.seam.desktop.dev`, so its own prefs and recents)
@@ -56,7 +58,8 @@ branch from inside it restarts the app on the other branch's code (and fails
 on branches older than the dev config). Point Seam Dev at another worktree or
 repository when trying branch switches.
 
-`cargo test` and `cargo clippy` need `dist/` to exist (`tauri::generate_context!`
+`cargo test` and `cargo clippy` need `dist/` (and, for Seam Code, `apps/code/dist/`
+from `pnpm code:web:build`) to exist (`tauri::generate_context!`
 embeds it), so run `pnpm build` once in a fresh checkout.
 
 Release builds do not strip (`[profile.release]` in `src-tauri/Cargo.toml`):
@@ -67,8 +70,9 @@ it off until that is fixed upstream.
 
 Two processes, two kinds of window.
 
-**Host and engine** (`src-tauri/`): Rust. `src/git/` is the whole git engine and
-has no Tauri dependency, so it is tested directly:
+**Host and engine** (`src-tauri/`): Rust. The git engine is its own crate,
+`crates/seam-git`, with no Tauri dependency, so it is tested directly and shared
+with Seam Code; `src-tauri` re-exports it as `crate::git`:
 
 - `process.rs`: runs git with the login shell's environment (captured once, so
   hooks find node and friends when the app is launched from Finder).
@@ -176,6 +180,31 @@ each window loads it with `?view=welcome` or `?repo=<path>` (`src/main.tsx`).
 Windows are created hidden and show themselves after the first paint
 (`main.tsx`); the host shows them anyway after 1.5 s. Keep both halves, or a new
 window flashes white.
+
+## Seam Code
+
+`apps/code/` is Seam Code, a separate app (`app.seam.code`, its own process and
+windows) for editing a folder. It has no AI, on purpose. It shares Seam's code
+when it is built, not while it runs: the `seam-git` crate, `crates/seam-launch` (which puts
+`seam` and `seam-code` on PATH), and Seam's themes, tokens and icons, imported
+from `src/`. When it needs Seam, for staging, commits or AI review, it asks
+Seam the way Finder would (`open -b app.seam.desktop <folder>`). It never embeds Seam.
+
+- `apps/code/src-tauri/`: one window per folder, labelled by a hash of the path.
+  Commands look up a window's folder from its label and never take a path from
+  the page. `files.rs` keeps every path inside that folder, checking
+  symlinks too. It writes through a temporary file and a rename, keeping line
+  endings, BOM, permissions and symlinks, and it refuses to write when the file on
+  disk is no longer the one the editor read. Deleting moves to the Trash.
+  `format.rs` runs rustfmt, gofmt and ruff or black from the login shell's
+  PATH, never from inside the folder. `cli.rs` is the `seam-code` command;
+  the launcher in `resources/seam-code` runs it.
+- `apps/code/src/`: React and CodeMirror 6. `lib/store.ts` holds one
+  `EditorState` per open file and swaps them through one `EditorView`. Unsaved
+  edits are also kept as drafts in `localStorage` and come back after a crash or quit.
+  Prettier, bundled, formats only folders that use it.
+- Languages are Markdown, TypeScript and JavaScript, Python, Rust and Go,
+  plus JSON, CSS and YAML. Grow these well, not wide.
 
 ## Styling
 

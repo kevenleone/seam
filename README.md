@@ -100,7 +100,7 @@ in [AGENTS.md](AGENTS.md).
 
 ## Layout
 
-- `src-tauri/src/git/`: everything git, in Rust, by shelling out to your own `git` (so config,
+- `crates/seam-git/`: everything git, in Rust, by shelling out to your own `git` (so config,
   hooks, credential helpers and SSH behave as in Terminal; the login shell's environment is loaded
   once so hooks find node etc.).
     - `parse.rs`: porcelain v2 status, unified diffs, log, refs, stashes, numstat.
