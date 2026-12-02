@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 import type {
+    Blame,
     CliStatus,
     Content,
     Eol,
@@ -15,6 +16,8 @@ import type {
 } from './types';
 
 export const api = {
+    blameLine: (path: string, line: number, text: string): Promise<Blame | null> =>
+        invoke('blame_line', { line, path, text }),
     cliStatus: (): Promise<CliStatus> => invoke('cli_status'),
     createPath: (path: string, text: string, dir: boolean): Promise<void> =>
         invoke('create_path', { dir, path, text }),

@@ -85,6 +85,71 @@ pub async fn head_text(root: &Path, relative: &str) -> Option<String> {
     )
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Blame {
+    pub author: String,
+    pub commit: String,
+    /// Seconds since the epoch.
+    pub time: i64,
+    pub summary: String,
+    pub uncommitted: bool,
+}
+
+/// Who last changed `line` (1-based) of the buffer `text`, which may hold unsaved edits.
+pub async fn blame_line(root: &Path, relative: &str, line: u32, text: &str) -> Option<Blame> {
+    let range = format!("{line},{line}");
+    let output = Repo::new(root)
+        .run_with(
+            &[
+                "blame",
+                "--porcelain",
+                "-L",
+                &range,
+                "--contents",
+                "-",
+                "--",
+                relative,
+            ],
+            RunOptions {
+                read: true,
+                allow_failure: true,
+                stdin: Some(text),
+                ..Default::default()
+            },
+        )
+        .await
+        .ok()?;
+    if output.code != 0 {
+        return None;
+    }
+    parse_blame(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn parse_blame(porcelain: &str) -> Option<Blame> {
+    let mut lines = porcelain.lines();
+    let commit = lines.next()?.split(' ').next()?.to_string();
+    let mut blame = Blame {
+        uncommitted: commit.bytes().all(|byte| byte == b'0'),
+        commit,
+        author: String::new(),
+        time: 0,
+        summary: String::new(),
+    };
+    for line in lines {
+        if line.starts_with('\t') {
+            break;
+        }
+        match line.split_once(' ') {
+            Some(("author", value)) => blame.author = value.to_string(),
+            Some(("author-time", value)) => blame.time = value.parse().unwrap_or(0),
+            Some(("summary", value)) => blame.summary = value.to_string(),
+            _ => {}
+        }
+    }
+    Some(blame)
+}
+
 fn inside(prefix: &str, path: &str) -> Option<String> {
     if prefix.is_empty() {
         return Some(path.to_string());
@@ -108,4 +173,30 @@ fn to_change(path: String, prefix: &str, change: &FileChange) -> Change {
         .as_deref()
         .map(|original| inside(prefix, original).unwrap_or_else(|| original.to_string()));
     Change { path, status, from }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blame_reads_author_time_and_summary() {
+        let porcelain = "4f1c2e0a 3 3 1\nauthor Ada\nauthor-mail <ada@example.com>\nauthor-time 1700000000\nauthor-tz +0000\nsummary feat: add parser\nfilename src/a.rs\n\tlet x = 1;\n";
+        assert_eq!(
+            parse_blame(porcelain),
+            Some(Blame {
+                author: "Ada".into(),
+                commit: "4f1c2e0a".into(),
+                time: 1_700_000_000,
+                summary: "feat: add parser".into(),
+                uncommitted: false,
+            })
+        );
+    }
+
+    #[test]
+    fn a_line_not_yet_committed_says_so() {
+        let porcelain = "0000000000000000000000000000000000000000 1 1 1\nauthor Not Committed Yet\nauthor-time 1700000000\nsummary Version of src/a.rs from src/a.rs\n\tx\n";
+        assert!(parse_blame(porcelain).unwrap().uncommitted);
+    }
 }
