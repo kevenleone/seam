@@ -1,28 +1,29 @@
 import type { Text } from '@codemirror/state';
 
+import {
+    type Completion,
+    type CompletionContext,
+    type CompletionResult,
+} from '@codemirror/autocomplete';
 import { type Diagnostic, linter } from '@codemirror/lint';
-import { EditorView, hoverTooltip, keymap } from '@codemirror/view';
+import { type EditorView, hoverTooltip } from '@codemirror/view';
 
 import { api } from '../lib/api';
-
-export interface Definition {
-    column: number;
-    line: number;
-    /** Null for a definition in TypeScript's bundled library, which isn't a file on disk. */
-    path: null | string;
-}
-
-export interface Problem {
-    column: number;
-    line: number;
-    message: string;
-    severity: 'error' | 'info' | 'warning';
-    source: string;
-}
+import {
+    COMPLETION_TYPES,
+    type Definition,
+    definitionNavigation,
+    hoverCard,
+    type HoverInfo,
+    type IntelligenceHooks,
+    type Problem,
+} from './intelligence';
 
 export type TsRequest =
     | { files: [string, null | string][]; kind: 'files' }
     | { kind: 'close'; path: string }
+    | { kind: 'completionDetails'; name: string; path: string; pos: number; source?: string }
+    | { kind: 'completions'; path: string; pos: number }
     | { kind: 'config'; text: string }
     | { kind: 'definition'; path: string; pos: number }
     | { kind: 'diagnostics'; path: string }
@@ -34,20 +35,6 @@ export type TsResponse =
     | { error: string; id: number }
     | { id: number; need: string[] }
     | { id: number; result: unknown };
-
-export interface TypeScriptHooks {
-    onDefinition: (definition: Definition) => void;
-    onProblems: (path: string, problems: Problem[]) => void;
-}
-
-interface HoverInfo {
-    definition: Definition | null;
-    documentation: string;
-    from: number;
-    signature: string;
-    tags: string[];
-    to: number;
-}
 
 interface WorkerDiagnostic {
     code: number;
@@ -65,6 +52,16 @@ let nextId = 0;
 const waiting = new Map<number, (response: TsResponse) => void>();
 /** The document each open file last sent, so unchanged text isn't sent again. */
 const sent = new Map<string, Text>();
+
+interface WorkerCompletions {
+    entries: {
+        insertText?: string;
+        kind: string;
+        name: string;
+        sortText: string;
+        source?: string;
+    }[];
+}
 
 export function closeTypeScriptFile(path: string): void {
     sent.delete(path);
@@ -85,7 +82,58 @@ export function isTypeScript(path: string): boolean {
     return /\.[cm]?[jt]sx?$/i.test(path);
 }
 
-export function typescriptSupport(path: string, hooks: TypeScriptHooks) {
+const TS_KINDS: Record<string, string> = {
+    alias: 'variable',
+    const: 'constant',
+    'enum member': 'enumMember',
+    getter: 'property',
+    let: 'variable',
+    'local function': 'function',
+    'local var': 'variable',
+    parameter: 'variable',
+    'primitive type': 'type',
+    setter: 'property',
+    var: 'variable',
+};
+
+/** TypeScript's own completions: members after a dot, an interface's fields, imports, globals. */
+export function typescriptCompletions(path: string) {
+    return async (context: CompletionContext): Promise<CompletionResult | null> => {
+        const word = context.matchBefore(/[\w$]*/);
+        const from = word?.from ?? context.pos;
+        const after = context.state.sliceDoc(Math.max(0, from - 1), from);
+
+        if (!context.explicit && !word?.text && after !== '.') {
+            return null;
+        }
+
+        await sync(path, context.state.doc);
+
+        const found = await ask<WorkerCompletions>({ kind: 'completions', path, pos: context.pos });
+
+        if (!found || context.aborted) {
+            return null;
+        }
+
+        return {
+            from,
+            options: found.entries.map((entry): Completion => {
+                const kind = TS_KINDS[entry.kind] ?? entry.kind;
+
+                return {
+                    apply: entry.insertText ?? entry.name,
+                    boost: Math.max(-99, 50 - (Number.parseInt(entry.sortText, 10) || 50)),
+                    info: () => completionInfo(path, context.pos, entry.name, entry.source),
+                    label: entry.name,
+                    type: COMPLETION_TYPES[kind] ?? 'text',
+                };
+            }),
+            validFor: /^[\w$]*$/,
+        };
+    };
+}
+
+export function typescriptSupport(path: string, hooks: IntelligenceHooks) {
     const goTo = async (view: EditorView, pos: number): Promise<void> => {
         await sync(path, view.state.doc);
 
@@ -144,62 +192,27 @@ export function typescriptSupport(path: string, hooks: TypeScriptHooks) {
             },
             { delay: 500 },
         ),
-        keymap.of([
-            {
-                key: 'F12',
-                run: (view) => {
-                    void goTo(view, view.state.selection.main.head);
-
-                    return true;
-                },
-            },
-        ]),
-        EditorView.domEventHandlers({
-            mousedown: (event, view) => {
-                if (!event.metaKey || event.button !== 0 || event.shiftKey || event.altKey) {
-                    return false;
-                }
-
-                const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-
-                if (pos === null) {
-                    return false;
-                }
-
-                event.preventDefault();
-                void goTo(view, pos);
-
-                return true;
-            },
-        }),
+        definitionNavigation((view, pos) => void goTo(view, pos)),
     ];
 }
 
-function hoverCard(info: HoverInfo): HTMLElement {
-    const card = document.createElement('div');
-    const code = document.createElement('code');
+async function completionInfo(
+    path: string,
+    pos: number,
+    name: string,
+    source?: string,
+): Promise<HTMLElement | null> {
+    const details = await ask<{ documentation: string; signature: string }>({
+        kind: 'completionDetails',
+        name,
+        path,
+        pos,
+        source,
+    });
 
-    card.className = 'hover-card';
-    code.textContent = info.signature;
-    card.append(code);
-
-    const notes = [info.documentation, ...info.tags].filter(Boolean).join('\n\n');
-
-    if (notes) {
-        const text = document.createElement('p');
-
-        text.textContent = notes;
-        card.append(text);
-    }
-
-    if (info.definition?.path) {
-        const where = document.createElement('small');
-
-        where.textContent = `${info.definition.path}:${info.definition.line} · F12 or ⌘-click to go there`;
-        card.append(where);
-    }
-
-    return card;
+    return details?.signature
+        ? hoverCard({ ...details, definition: null, from: 0, tags: [], to: 0 })
+        : null;
 }
 
 async function start(): Promise<void> {

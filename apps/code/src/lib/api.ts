@@ -8,6 +8,7 @@ import type {
     Formatted,
     GitState,
     Listing,
+    LspStarted,
     Query,
     Saved,
     SearchResult,
@@ -23,6 +24,10 @@ export const api = {
     gitState: (): Promise<GitState | null> => invoke('git_state'),
     headText: (path: string): Promise<null | string> => invoke('head_text', { path }),
     listFiles: (): Promise<Listing> => invoke('list_files'),
+    lspInstall: (language: string): Promise<void> => invoke('lsp_install', { language }),
+    lspSend: (language: string, message: unknown): Promise<void> =>
+        invoke('lsp_send', { language, message }),
+    lspStart: (language: string): Promise<LspStarted> => invoke('lsp_start', { language }),
     openFolderDialog: (): Promise<void> => invoke('open_folder_dialog'),
     openInSeam: (): Promise<void> => invoke('open_in_seam'),
     openRecent: (path: string): Promise<void> => invoke('open_recent', { path }),

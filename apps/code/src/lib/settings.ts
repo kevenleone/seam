@@ -14,6 +14,8 @@ export interface Settings {
     tabSize: number;
     theme: Theme;
     trimTrailingWhitespace: boolean;
+    /** Folders whose language servers may run; they build the project to understand it. */
+    trustedFolders: string[];
     wordWrap: boolean;
 }
 
@@ -29,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
     tabSize: 4,
     theme: 'dark',
     trimTrailingWhitespace: false,
+    trustedFolders: [],
     wordWrap: false,
 };
 
@@ -116,6 +119,7 @@ export function restoreDefaults(): void {
     updateSettings({
         ...DEFAULT_SETTINGS,
         recentFolders: current.recentFolders,
+        trustedFolders: current.trustedFolders,
     });
 }
 

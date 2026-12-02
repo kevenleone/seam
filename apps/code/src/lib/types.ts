@@ -63,6 +63,8 @@ export interface Listing {
     truncated: boolean;
 }
 
+export type LspStarted = { kind: 'missing'; names: string[] } | { kind: 'running'; name: string };
+
 export interface Query {
     caseSensitive: boolean;
     regex: boolean;

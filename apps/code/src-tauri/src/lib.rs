@@ -3,6 +3,7 @@ pub mod files;
 pub mod format;
 pub mod git;
 mod launcher;
+mod lsp;
 mod watch;
 
 use std::collections::hash_map::DefaultHasher;
@@ -382,6 +383,38 @@ fn open_recent(app: AppHandle, path: String) {
 }
 
 #[tauri::command]
+async fn lsp_start(
+    app: AppHandle,
+    window: Window,
+    folders: State<'_, Folders>,
+    servers: State<'_, lsp::Servers>,
+    language: String,
+) -> Result<lsp::Started, String> {
+    let root = folders.root(&window)?;
+    lsp::start(&app, &servers, window.label(), &root, &language).await
+}
+
+#[tauri::command]
+async fn lsp_install(
+    window: Window,
+    folders: State<'_, Folders>,
+    language: String,
+) -> Result<(), String> {
+    let root = folders.root(&window)?;
+    lsp::install(&root, &language).await
+}
+
+#[tauri::command]
+fn lsp_send(
+    window: Window,
+    servers: State<'_, lsp::Servers>,
+    language: String,
+    message: serde_json::Value,
+) -> Result<(), String> {
+    lsp::send(&servers, window.label(), &language, &message)
+}
+
+#[tauri::command]
 fn reveal_folder(path: String) {
     if Path::new(&path).is_dir() {
         let _ = std::process::Command::new("open")
@@ -537,6 +570,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Folders::default())
         .manage(Watchers::default())
+        .manage(lsp::Servers::default())
         .menu(build_menu)
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .on_window_event(|window, event| {
@@ -548,6 +582,7 @@ pub fn run() {
                     .unwrap()
                     .remove(window.label());
                 app.state::<Watchers>().stop(window.label());
+                app.state::<lsp::Servers>().stop(window.label());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -567,6 +602,9 @@ pub fn run() {
             watch_folder,
             open_folder_dialog,
             open_recent,
+            lsp_start,
+            lsp_install,
+            lsp_send,
             open_settings_window,
             reveal_folder,
             launcher::cli_status,

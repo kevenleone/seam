@@ -150,6 +150,44 @@ function answer(request: TsRequest): unknown {
 
             return null;
 
+        case 'completionDetails': {
+            const details = service.getCompletionEntryDetails(
+                path,
+                request.pos,
+                request.name,
+                undefined,
+                request.source,
+                undefined,
+                undefined,
+            );
+
+            return details
+                ? {
+                      documentation: ts.displayPartsToString(details.documentation),
+                      signature: ts.displayPartsToString(details.displayParts),
+                  }
+                : null;
+        }
+
+        case 'completions': {
+            const completions = service.getCompletionsAtPosition(path, request.pos, {
+                includeAutomaticOptionalChainCompletions: true,
+                includeCompletionsWithInsertText: true,
+            });
+
+            return completions
+                ? {
+                      entries: completions.entries.slice(0, 1500).map((entry) => ({
+                          insertText: entry.insertText,
+                          kind: entry.kind,
+                          name: entry.name,
+                          sortText: entry.sortText,
+                          source: entry.source,
+                      })),
+                  }
+                : null;
+        }
+
         case 'config':
             readConfig(request.text);
 
