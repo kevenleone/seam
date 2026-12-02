@@ -356,6 +356,19 @@ async fn head_text(
 }
 
 #[tauri::command]
+async fn blame_line(
+    window: Window,
+    folders: State<'_, Folders>,
+    path: String,
+    line: u32,
+    text: String,
+) -> Result<Option<git::Blame>, String> {
+    let root = folders.root(&window)?;
+    files::resolve(&root, &path)?;
+    Ok(git::blame_line(&root, &path, line, &text).await)
+}
+
+#[tauri::command]
 async fn format_file(
     window: Window,
     folders: State<'_, Folders>,
@@ -621,6 +634,7 @@ pub fn run() {
             search_files,
             git_state,
             head_text,
+            blame_line,
             format_file,
             open_in_seam,
             watch_folder,

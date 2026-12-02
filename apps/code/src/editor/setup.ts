@@ -13,7 +13,7 @@ import {
     indentUnit,
 } from '@codemirror/language';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState, type Extension, Facet, type Text } from '@codemirror/state';
+import { Compartment, EditorState, type Extension, type Text } from '@codemirror/state';
 import {
     crosshairCursor,
     drawSelection,
@@ -30,10 +30,12 @@ import {
 import type { Settings } from '../lib/settings';
 import type { IntelligenceHooks } from './intelligence';
 
+import { inlineBlame } from './blame';
 import { flashField } from './flash';
 import { baseCompartment, baseFacet, changeGutter, hunkHandler, type HunkRequest } from './gutter';
 import { languageFor } from './languages';
 import { languageServerCompletions, languageServerSupport, serverLanguageFor } from './lsp';
+import { pathFacet } from './path';
 import { editorTheme, highlight } from './theme';
 import { isTypeScript, typescriptCompletions, typescriptSupport } from './typescript';
 
@@ -47,8 +49,6 @@ export interface Indent {
     size: number;
     tabs: boolean;
 }
-
-export const pathFacet = Facet.define<string, string>({ combine: (values) => values[0] ?? '' });
 
 const options = new Compartment();
 const readOnly = new Compartment();
@@ -132,6 +132,7 @@ export function createState(
 function optionExtensions(settings: Settings, indent: Indent): Extension {
     return [
         settings.wordWrap ? EditorView.lineWrapping : [],
+        settings.inlineBlame ? inlineBlame : [],
         EditorState.tabSize.of(indent.size),
         indentUnit.of(indent.tabs ? '\t' : ' '.repeat(indent.size)),
         EditorView.theme({ '&': { fontSize: `${settings.fontSize}px` } }),
@@ -143,3 +144,5 @@ export const reconfigure = {
     options: (settings: Settings, indent: Indent) =>
         options.reconfigure(optionExtensions(settings, indent)),
 };
+
+export { pathFacet };

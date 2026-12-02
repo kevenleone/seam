@@ -203,6 +203,16 @@ export function GeneralPane(): ReactElement {
                 />
             </Row>
             <Row
+                desc="Who last changed the line the cursor is on, and when, faint at its end."
+                title="Inline blame"
+            >
+                <Toggle
+                    label="Inline blame"
+                    on={settings.inlineBlame}
+                    onChange={(inlineBlame) => updateSettings({ inlineBlame })}
+                />
+            </Row>
+            <Row
                 desc="Prettier for TypeScript, JavaScript, JSON, CSS, YAML and Markdown when the folder uses it; rustfmt and gofmt; ruff or black when the project configures them."
                 title="Format on save"
             >

@@ -9,6 +9,8 @@ export interface Settings {
     darkTheme: string;
     fontSize: number;
     formatOnSave: boolean;
+    /** Who last changed the cursor's line, at its end. */
+    inlineBlame: boolean;
     lightTheme: string;
     recentFolders: string[];
     tabSize: number;
@@ -26,6 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
     darkTheme: DEFAULT_THEME.dark,
     fontSize: 13,
     formatOnSave: true,
+    inlineBlame: true,
     lightTheme: DEFAULT_THEME.light,
     recentFolders: [],
     tabSize: 4,

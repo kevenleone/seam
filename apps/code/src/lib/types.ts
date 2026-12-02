@@ -1,3 +1,12 @@
+export interface Blame {
+    author: string;
+    commit: string;
+    summary: string;
+    /** Seconds since the epoch. */
+    time: number;
+    uncommitted: boolean;
+}
+
 export interface Change {
     from: null | string;
     path: string;
