@@ -30,7 +30,13 @@ import { ToastView } from './ToastView';
 
 const SIDE_WIDTH_KEY = 'seam-code.sideWidth';
 
-export function Workbench({ file }: { file: null | string }): ReactElement {
+export function Workbench({
+    file,
+    position,
+}: {
+    file: null | string;
+    position?: { column: number; line: number };
+}): ReactElement {
     const name = useCode((state) => state.name);
     const git = useCode((state) => state.git);
     const side = useCode((state) => state.side);
@@ -45,7 +51,10 @@ export function Workbench({ file }: { file: null | string }): ReactElement {
         const offs = [
             window.listen<string>('menu', (event) => void runCommand(event.payload)),
             window.listen<FsChanged>('fs-changed', (event) => void onFsChanged(event.payload)),
-            window.listen<string>('open-file', (event) => void openFile(event.payload)),
+            window.listen<{ path: string; position: { column: number; line: number } | null }>(
+                'open-file',
+                (event) => void openFile(event.payload.path, event.payload.position ?? undefined),
+            ),
             window.onCloseRequested(async (event) => {
                 const dirty = dirtyPaths();
 
@@ -102,7 +111,7 @@ export function Workbench({ file }: { file: null | string }): ReactElement {
                 rememberFolder(useCode.getState().root);
 
                 if (file) {
-                    await openFile(file);
+                    await openFile(file, position);
                 }
             })
             .catch((error: unknown) => showToast(String(error), 'error'));

@@ -10,7 +10,8 @@ import './styles.css';
 
 applyTheme();
 
-// Each window loads index.html with ?view=welcome, ?view=settings or ?folder=<path>[&file=<relative path>].
+// Each window loads index.html with ?view=welcome, ?view=settings or
+// ?folder=<path>[&file=<relative path>[&line=<n>&column=<n>]].
 const params = new URLSearchParams(location.search);
 
 document.addEventListener('contextmenu', (event) => {
@@ -24,7 +25,17 @@ document.addEventListener('contextmenu', (event) => {
 createRoot(document.getElementById('root')!).render(
     <StrictMode>
         {params.get('folder') ? (
-            <Workbench file={params.get('file')} />
+            <Workbench
+                file={params.get('file')}
+                position={
+                    params.get('line')
+                        ? {
+                              column: Number(params.get('column') ?? 1),
+                              line: Number(params.get('line')),
+                          }
+                        : undefined
+                }
+            />
         ) : params.get('view') === 'settings' ? (
             <SettingsModal standalone />
         ) : (

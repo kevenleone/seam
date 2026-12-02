@@ -3,6 +3,7 @@ pub mod files;
 pub mod format;
 pub mod git;
 mod launcher;
+mod link;
 mod lsp;
 mod watch;
 
@@ -147,7 +148,11 @@ fn show_welcome(app: &AppHandle) {
 
 /// Opens `path` in its folder's window: a folder as itself, a file in its repository (or, outside
 /// one, its own folder). A window already showing that folder is focused instead.
-async fn open_path(app: &AppHandle, path: &Path) -> Result<(), String> {
+async fn open_path(
+    app: &AppHandle,
+    path: &Path,
+    position: Option<link::Position>,
+) -> Result<(), String> {
     let path = path
         .canonicalize()
         .map_err(|_| format!("{} doesn’t exist.", path.display()))?;
@@ -171,12 +176,25 @@ async fn open_path(app: &AppHandle, path: &Path) -> Result<(), String> {
         let _ = window.show();
         let _ = window.set_focus();
         if let Some(file) = file {
-            let _ = app.emit_to(&label, "open-file", file);
+            let _ = app.emit_to(
+                &label,
+                "open-file",
+                OpenFile {
+                    path: file,
+                    position,
+                },
+            );
         }
     } else {
         let mut url = format!("index.html?folder={}", encode(&root.to_string_lossy()));
         if let Some(file) = &file {
             url.push_str(&format!("&file={}", encode(file)));
+            if let Some(position) = position {
+                url.push_str(&format!(
+                    "&line={}&column={}",
+                    position.line, position.column
+                ));
+            }
         }
         let name = root
             .file_name()
@@ -196,10 +214,16 @@ async fn open_path(app: &AppHandle, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn spawn_open(app: &AppHandle, path: PathBuf) {
+#[derive(Clone, Serialize)]
+struct OpenFile {
+    path: String,
+    position: Option<link::Position>,
+}
+
+fn spawn_open(app: &AppHandle, path: PathBuf, position: Option<link::Position>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(message) = open_path(&app, &path).await {
+        if let Err(message) = open_path(&app, &path, position).await {
             app.dialog()
                 .message(message)
                 .title("Couldn’t open")
@@ -212,7 +236,7 @@ fn pick_folder(app: &AppHandle) {
     let handle = app.clone();
     app.dialog().file().pick_folder(move |folder| {
         if let Some(path) = folder.and_then(|folder| folder.into_path().ok()) {
-            spawn_open(&handle, path);
+            spawn_open(&handle, path, None);
         }
     });
 }
@@ -379,7 +403,7 @@ fn open_folder_dialog(app: AppHandle) {
 
 #[tauri::command]
 fn open_recent(app: AppHandle, path: String) {
-    spawn_open(&app, PathBuf::from(path));
+    spawn_open(&app, PathBuf::from(path), None);
 }
 
 #[tauri::command]
@@ -614,7 +638,7 @@ pub fn run() {
             let handle = app.handle().clone();
             let paths = launch_paths();
             for path in paths.iter().cloned() {
-                spawn_open(&handle, path);
+                spawn_open(&handle, path, None);
             }
             // Folders sent by Finder or `open` arrive just after launch; show the welcome
             // window only if none did.
@@ -637,8 +661,10 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
             for url in urls {
-                if let Ok(path) = url.to_file_path() {
-                    spawn_open(app, path);
+                if let Some((path, position)) = link::target(&url) {
+                    spawn_open(app, path, position);
+                } else if let Ok(path) = url.to_file_path() {
+                    spawn_open(app, path, None);
                 }
             }
         }
