@@ -13,6 +13,7 @@ import { api } from '../lib/api';
 import { getSettings, updateSettings } from '../lib/settings';
 import { hoverCard } from './hoverCard';
 import {
+    type CodeAction,
     COMPLETION_TYPES,
     type Definition,
     definitionNavigation,
@@ -20,15 +21,22 @@ import {
     type HoverInfo,
     type IntelligenceHooks,
     type Problem,
+    type Refactorer,
+    type Reference,
     type ServerStatus,
+    type SignatureInfo,
+    type TextEdit,
 } from './intelligence';
+import { refactorTools } from './refactor';
 
 export type ServerLanguage = 'go' | 'python' | 'rust';
 
 interface Client {
     busy: Set<number | string>;
     capabilities: {
+        codeActionProvider?: { resolveProvider?: boolean } | boolean;
         completionProvider?: { resolveProvider?: boolean; triggerCharacters?: string[] };
+        renameProvider?: { prepareProvider?: boolean } | boolean;
     };
     diagnostics: Map<string, LspDiagnostic[]>;
     language: ServerLanguage;
@@ -36,6 +44,16 @@ interface Client {
     nextId: number;
     opened: Map<string, { doc: Text; version: number }>;
     pending: Map<number, { reject: (error: Error) => void; resolve: (value: unknown) => void }>;
+}
+
+interface LspCodeAction {
+    arguments?: unknown[];
+    command?: { arguments?: unknown[]; command: string; title: string } | string;
+    data?: unknown;
+    edit?: WorkspaceEdit;
+    isPreferred?: boolean;
+    kind?: string;
+    title: string;
 }
 
 interface LspCompletionItem {
@@ -76,6 +94,14 @@ interface Position {
 interface Range {
     end: Position;
     start: Position;
+}
+
+interface WorkspaceEdit {
+    changes?: Record<string, { newText: string; range: Range }[]>;
+    documentChanges?: (
+        | { edits: { newText: string; range: Range }[]; textDocument: { uri: string } }
+        | { kind: string }
+    )[];
 }
 
 export const INSTALL_HINTS: Record<ServerLanguage, string> = {
@@ -290,6 +316,7 @@ export function languageServerSupport(
             { delay: 400 },
         ),
         definitionNavigation((view, pos) => void goTo(view, pos)),
+        refactorTools(refactorer(path, language), intelligence),
     ];
 }
 
@@ -461,6 +488,20 @@ async function ready(language: ServerLanguage, path: string, doc: Text): Promise
 }
 
 function receive(client: Client, message: Message): void {
+    if (message.method === 'workspace/applyEdit' && message.id !== undefined) {
+        const { edit, label } = message.params as { edit: WorkspaceEdit; label?: string };
+        const id = message.id;
+
+        void toEdits(edit)
+            .then((edits) => hooks?.onEdits(edits, label ?? 'Edit') ?? false)
+            .catch(() => false)
+            .then((applied) =>
+                api.lspSend(client.language, { id, jsonrpc: '2.0', result: { applied } }),
+            );
+
+        return;
+    }
+
     if (message.method && message.id !== undefined) {
         void api.lspSend(client.language, { id: message.id, jsonrpc: '2.0', ...reply(message) });
 
@@ -539,6 +580,168 @@ function receiveNotification(client: Client, method: string, params: unknown): v
     }
 }
 
+function refactorer(path: string, language: ServerLanguage): Refactorer {
+    const client = async (view: EditorView): Promise<Client> => {
+        const found = await ready(language, path, view.state.doc);
+
+        if (!found) {
+            throw new Error(`${SERVER_NAMES[language]} isn’t running.`);
+        }
+
+        return found;
+    };
+
+    return {
+        codeActions: async (view, from, to) => {
+            const server = await client(view);
+            const doc = view.state.doc;
+            const range = { end: positionOf(doc, to), start: positionOf(doc, from) };
+            const diagnostics = (server.diagnostics.get(path) ?? []).filter(
+                (item) =>
+                    item.range.start.line <= range.end.line &&
+                    item.range.end.line >= range.start.line,
+            );
+            const found = ((await request(server, 'textDocument/codeAction', {
+                context: { diagnostics },
+                range,
+                textDocument: { uri: uriOf(path) },
+            })) ?? []) as LspCodeAction[];
+
+            return found.map((action): CodeAction => ({
+                preferred: action.isPreferred,
+                run: () => runCodeAction(server, action),
+                title: action.title,
+            }));
+        },
+        prepareRename: async (view, pos) => {
+            const server = await client(view);
+            const word = view.state.wordAt(pos);
+            const fallback = word
+                ? { from: word.from, name: view.state.sliceDoc(word.from, word.to), to: word.to }
+                : 'Put the cursor on a name to rename it.';
+            const provider = server.capabilities.renameProvider;
+
+            if (!provider) {
+                return `${server.name} can’t rename.`;
+            }
+
+            if (typeof provider !== 'object' || !provider.prepareProvider) {
+                return fallback;
+            }
+
+            const doc = view.state.doc;
+            const found = (await request(
+                server,
+                'textDocument/prepareRename',
+                at(path, doc, pos),
+            )) as
+                { defaultBehavior: boolean } | { placeholder: string; range: Range } | null | Range;
+
+            if (!found) {
+                return 'This can’t be renamed.';
+            }
+
+            if ('defaultBehavior' in found) {
+                return fallback;
+            }
+
+            const range = 'range' in found ? found.range : found;
+            const from = offsetOf(doc, range.start);
+            const to = offsetOf(doc, range.end);
+
+            return {
+                from,
+                name: 'placeholder' in found ? found.placeholder : doc.sliceString(from, to),
+                to,
+            };
+        },
+        references: async (view, pos) => {
+            const server = await client(view);
+            const found = ((await request(server, 'textDocument/references', {
+                ...at(path, view.state.doc, pos),
+                context: { includeDeclaration: true },
+            })) ?? []) as { range: Range; uri: string }[];
+            const references: Reference[] = [];
+
+            for (const item of found) {
+                const relative = await relativePath(item.uri);
+
+                if (relative) {
+                    references.push({
+                        column: item.range.start.character + 1,
+                        length:
+                            item.range.end.line === item.range.start.line
+                                ? item.range.end.character - item.range.start.character
+                                : 0,
+                        line: item.range.start.line + 1,
+                        path: relative,
+                    });
+                }
+            }
+
+            return references;
+        },
+        rename: async (view, pos, name) => {
+            const server = await client(view);
+            const edit = (await request(server, 'textDocument/rename', {
+                ...at(path, view.state.doc, pos),
+                newName: name,
+            })) as null | WorkspaceEdit;
+
+            return edit ? toEdits(edit) : [];
+        },
+        signature: async (view, pos) => {
+            const server = await client(view);
+            const found = (await request(
+                server,
+                'textDocument/signatureHelp',
+                at(path, view.state.doc, pos),
+            )) as {
+                activeParameter?: number;
+                activeSignature?: number;
+                signatures: {
+                    activeParameter?: number;
+                    documentation?: Markup;
+                    label: string;
+                    parameters?: { label: [number, number] | string }[];
+                }[];
+            } | null;
+            const index = found?.activeSignature ?? 0;
+            const signature = found?.signatures[index];
+
+            if (!found || !signature) {
+                return null;
+            }
+
+            let searchFrom = signature.label.indexOf('(') + 1;
+            const parameters = (signature.parameters ?? []).map((parameter): [number, number] => {
+                if (Array.isArray(parameter.label)) {
+                    return parameter.label;
+                }
+
+                const start = signature.label.indexOf(parameter.label, searchFrom);
+
+                if (start < 0) {
+                    return [0, 0];
+                }
+
+                searchFrom = start + parameter.label.length;
+
+                return [start, searchFrom];
+            });
+
+            return {
+                active: signature.activeParameter ?? found.activeParameter ?? 0,
+                count: found.signatures.length,
+                documentation: signature.documentation ? markupText(signature.documentation) : '',
+                index,
+                label: signature.label,
+                parameters,
+            } satisfies SignatureInfo;
+        },
+    };
+}
+
 async function relativePath(uri: string): Promise<null | string> {
     const folder = await rootPath();
     const path = decodeURIComponent(uri.replace(/^file:\/\//, ''));
@@ -556,8 +759,6 @@ function reply(
         case 'window/showMessageRequest':
         case 'window/workDoneProgress/create':
             return { result: null };
-        case 'workspace/applyEdit':
-            return { result: { applied: false } };
         case 'workspace/configuration':
             return {
                 result: ((message.params as { items?: unknown[] }).items ?? []).map(() => null),
@@ -585,6 +786,43 @@ function rootPath(): Promise<string> {
     root ??= api.folderInfo().then((info) => (rootValue = info.root));
 
     return root;
+}
+
+async function runCodeAction(client: Client, action: LspCodeAction): Promise<null | TextEdit[]> {
+    let chosen = action;
+    const provider = client.capabilities.codeActionProvider;
+
+    if (
+        !chosen.edit &&
+        chosen.data !== undefined &&
+        typeof provider === 'object' &&
+        provider.resolveProvider
+    ) {
+        chosen = ((await request(client, 'codeAction/resolve', chosen)) as LspCodeAction) ?? chosen;
+    }
+
+    const edits = chosen.edit ? await toEdits(chosen.edit) : [];
+    // A bare Command carries `command` as a string; a CodeAction nests it in an object.
+    const command =
+        typeof chosen.command === 'string'
+            ? { arguments: chosen.arguments, command: chosen.command }
+            : chosen.command;
+
+    if (!command) {
+        return edits;
+    }
+
+    if (edits.length && !(await hooks?.onEdits(edits, chosen.title))) {
+        return null;
+    }
+
+    // The server applies what the command changes through workspace/applyEdit.
+    await request(client, 'workspace/executeCommand', {
+        arguments: command.arguments,
+        command: command.command,
+    });
+
+    return null;
 }
 
 function severityOf(item: LspDiagnostic): Problem['severity'] {
@@ -648,6 +886,25 @@ async function start(language: ServerLanguage): Promise<Client | null> {
             capabilities: {
                 general: { positionEncodings: ['utf-16'] },
                 textDocument: {
+                    codeAction: {
+                        codeActionLiteralSupport: {
+                            codeActionKind: {
+                                valueSet: [
+                                    '',
+                                    'quickfix',
+                                    'refactor',
+                                    'refactor.extract',
+                                    'refactor.inline',
+                                    'refactor.rewrite',
+                                    'source',
+                                    'source.organizeImports',
+                                ],
+                            },
+                        },
+                        dataSupport: true,
+                        isPreferredSupport: true,
+                        resolveSupport: { properties: ['edit'] },
+                    },
                     completion: {
                         completionItem: {
                             documentationFormat: ['plaintext', 'markdown'],
@@ -660,10 +917,24 @@ async function start(language: ServerLanguage): Promise<Client | null> {
                     definition: { linkSupport: true },
                     hover: { contentFormat: ['markdown', 'plaintext'] },
                     publishDiagnostics: {},
+                    references: {},
+                    rename: { prepareSupport: true },
+                    signatureHelp: {
+                        signatureInformation: {
+                            activeParameterSupport: true,
+                            documentationFormat: ['plaintext', 'markdown'],
+                            parameterInformation: { labelOffsetSupport: true },
+                        },
+                    },
                     synchronization: { didSave: false },
                 },
                 window: { workDoneProgress: true },
-                workspace: { configuration: true, workspaceFolders: true },
+                workspace: {
+                    applyEdit: true,
+                    configuration: true,
+                    workspaceEdit: { documentChanges: true },
+                    workspaceFolders: true,
+                },
             },
             clientInfo: { name: 'Seam Code' },
             processId: null,
@@ -743,6 +1014,46 @@ function toDiagnostic(doc: Text, item: LspDiagnostic): Diagnostic {
         source: item.source,
         to: Math.max(from, offsetOf(doc, item.range.end)),
     };
+}
+
+/** A server's WorkspaceEdit as edits to files in this folder; creating or moving files isn't supported. */
+async function toEdits(edit: WorkspaceEdit): Promise<TextEdit[]> {
+    const groups: [string, { newText: string; range: Range }[]][] = [];
+
+    for (const change of edit.documentChanges ?? []) {
+        if (!('textDocument' in change)) {
+            throw new Error(
+                'This change creates, renames or deletes files, which Seam Code doesn’t do yet.',
+            );
+        }
+
+        groups.push([change.textDocument.uri, change.edits]);
+    }
+
+    if (!edit.documentChanges) {
+        groups.push(...Object.entries(edit.changes ?? {}));
+    }
+
+    const edits: TextEdit[] = [];
+
+    for (const [uri, items] of groups) {
+        const path = await relativePath(uri);
+
+        if (!path) {
+            throw new Error('This change reaches files outside the folder.');
+        }
+
+        for (const item of items) {
+            edits.push({
+                end: item.range.end,
+                newText: item.newText,
+                path,
+                start: item.range.start,
+            });
+        }
+    }
+
+    return edits;
 }
 
 async function toHover(

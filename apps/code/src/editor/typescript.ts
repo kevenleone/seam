@@ -11,16 +11,24 @@ import { type EditorView, hoverTooltip } from '@codemirror/view';
 import { api } from '../lib/api';
 import { hoverCard } from './hoverCard';
 import {
+    type CodeAction,
     COMPLETION_TYPES,
     type Definition,
     definitionNavigation,
     type HoverInfo,
     type IntelligenceHooks,
     type Problem,
+    type Refactorer,
+    type Reference,
+    type RenameTarget,
+    type SignatureInfo,
+    type TextEdit,
 } from './intelligence';
+import { refactorTools } from './refactor';
 
 export type TsRequest =
     | { files: [string, null | string][]; kind: 'files' }
+    | { from: number; kind: 'codeActions'; path: string; to: number }
     | { kind: 'close'; path: string }
     | { kind: 'completionDetails'; name: string; path: string; pos: number; source?: string }
     | { kind: 'completions'; path: string; pos: number }
@@ -29,7 +37,12 @@ export type TsRequest =
     | { kind: 'diagnostics'; path: string }
     | { kind: 'forget'; paths: string[] }
     | { kind: 'hover'; path: string; pos: number }
-    | { kind: 'open'; path: string; text: string };
+    | { kind: 'open'; path: string; text: string }
+    | { kind: 'prepareRename'; path: string; pos: number }
+    | { kind: 'project'; paths: string[] }
+    | { kind: 'references'; path: string; pos: number }
+    | { kind: 'rename'; name: string; path: string; pos: number }
+    | { kind: 'signature'; path: string; pos: number };
 
 export type TsResponse =
     | { error: string; id: number }
@@ -193,8 +206,13 @@ export function typescriptSupport(path: string, hooks: IntelligenceHooks) {
             { delay: 500 },
         ),
         definitionNavigation((view, pos) => void goTo(view, pos)),
+        refactorTools(refactorer(path), hooks),
     ];
 }
+
+const MAX_PROJECT_FILES = 3000;
+
+let project: null | Promise<void> = null;
 
 async function completionInfo(
     path: string,
@@ -213,6 +231,70 @@ async function completionInfo(
     return details?.signature
         ? hoverCard({ ...details, definition: null, from: 0, tags: [], to: 0 }, path)
         : null;
+}
+
+/** Hands the worker every script in the folder, so references and renames reach unopened files. */
+function loadProject(): Promise<void> {
+    project ??= api
+        .listFiles()
+        .then((listing) =>
+            post({
+                kind: 'project',
+                paths: listing.entries
+                    .filter((entry) => !entry.dir && isTypeScript(entry.path))
+                    .slice(0, MAX_PROJECT_FILES)
+                    .map((entry) => entry.path),
+            }),
+        )
+        .then(() => undefined);
+
+    return project;
+}
+
+function refactorer(path: string): Refactorer {
+    return {
+        codeActions: async (view, from, to) => {
+            await sync(path, view.state.doc);
+
+            const found =
+                (await ask<{ edits: TextEdit[]; title: string }[]>({
+                    from,
+                    kind: 'codeActions',
+                    path,
+                    to,
+                })) ?? [];
+
+            return found.map((action): CodeAction => ({
+                run: () => Promise.resolve(action.edits),
+                title: action.title,
+            }));
+        },
+        prepareRename: async (view, pos) => {
+            await sync(path, view.state.doc);
+
+            return (
+                (await ask<RenameTarget | string>({ kind: 'prepareRename', path, pos })) ??
+                'This can’t be renamed.'
+            );
+        },
+        references: async (view, pos) => {
+            await sync(path, view.state.doc);
+            await loadProject();
+
+            return (await ask<Reference[]>({ kind: 'references', path, pos })) ?? [];
+        },
+        rename: async (view, pos, name) => {
+            await sync(path, view.state.doc);
+            await loadProject();
+
+            return (await ask<TextEdit[]>({ kind: 'rename', name, path, pos })) ?? [];
+        },
+        signature: async (view, pos) => {
+            await sync(path, view.state.doc);
+
+            return ask<SignatureInfo>({ kind: 'signature', path, pos });
+        },
+    };
 }
 
 async function start(): Promise<void> {

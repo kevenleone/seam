@@ -8,6 +8,13 @@ import type {
 import { StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin } from '@codemirror/view';
 
+export interface CodeAction {
+    preferred?: boolean;
+    /** Returns the edits to apply; null when the action applied them itself. */
+    run: () => Promise<null | TextEdit[]>;
+    title: string;
+}
+
 export interface Definition {
     column: number;
     line: number;
@@ -26,7 +33,11 @@ export interface HoverInfo {
 
 export interface IntelligenceHooks {
     onDefinition: (definition: Definition) => void;
+    /** Applies edits across files as unsaved changes; false if any could not be applied. */
+    onEdits: (edits: TextEdit[], label: string) => Promise<boolean>;
+    onNotice: (message: string) => void;
     onProblems: (path: string, problems: Problem[]) => void;
+    onReferences: (symbol: string, references: Reference[]) => void;
     onServer: (language: string, status: null | ServerStatus) => void;
 }
 
@@ -38,10 +49,57 @@ export interface Problem {
     source: string;
 }
 
+/** What F2, ⇧F12, ⌘. and parameter hints ask of a language, whichever answers them. */
+export interface Refactorer {
+    codeActions: (view: EditorView, from: number, to: number) => Promise<CodeAction[]>;
+    /** The span to rename and its current name, or why it can't be renamed. */
+    prepareRename: (view: EditorView, pos: number) => Promise<RenameTarget | string>;
+    references: (view: EditorView, pos: number) => Promise<Reference[]>;
+    rename: (view: EditorView, pos: number, name: string) => Promise<TextEdit[]>;
+    signature: (view: EditorView, pos: number) => Promise<null | SignatureInfo>;
+}
+
+/** 1-based, like Definition. */
+export interface Reference {
+    column: number;
+    length: number;
+    line: number;
+    path: string;
+}
+
+export interface RenameTarget {
+    from: number;
+    name: string;
+    to: number;
+}
+
 export interface ServerStatus {
     detail?: string;
     name: string;
     state: 'busy' | 'installing' | 'missing' | 'ready' | 'starting' | 'stopped' | 'untrusted';
+}
+
+export interface SignatureInfo {
+    active: number;
+    count: number;
+    documentation: string;
+    index: number;
+    label: string;
+    /** Each parameter's span within `label`. */
+    parameters: [number, number][];
+}
+
+/** 0-based line and UTF-16 character, as language servers count them. */
+export interface TextEdit {
+    end: TextPosition;
+    newText: string;
+    path: string;
+    start: TextPosition;
+}
+
+export interface TextPosition {
+    character: number;
+    line: number;
 }
 
 export const COMPLETION_TYPES: Record<string, Completion['type']> = {

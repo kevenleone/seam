@@ -38,6 +38,8 @@ const missing = new Set<string>();
 /** Paths the current request asked for and the worker doesn't have yet. */
 let wanted = new Set<string>();
 const roots = new Set<string>();
+/** Every script in the folder, added once references or rename need the whole project. */
+const projectRoots = new Set<string>();
 let options: ts.CompilerOptions = DEFAULTS;
 let projectVersion = 0;
 /** Files arrived or vanished since the last answer, so earlier module lookups may be wrong. */
@@ -84,7 +86,7 @@ const host: ts.LanguageServiceHost & { hasInvalidatedResolutions: (path: string)
     getDefaultLibFileName: (settings) => LIB_ROOT + ts.getDefaultLibFileName(settings),
     getDirectories: () => [],
     getProjectVersion: () => String(projectVersion),
-    getScriptFileNames: () => [...roots],
+    getScriptFileNames: () => [...new Set([...roots, ...projectRoots])],
     getScriptSnapshot: (path) => {
         if (lookup(path) !== 'known') {
             return undefined;
@@ -140,6 +142,13 @@ function setFile(path: string, text: null | string): void {
 const flatten = (text: string | ts.DiagnosticMessageChain): string =>
     ts.flattenDiagnosticMessageText(text, '\n');
 
+interface WorkerEdit {
+    end: { character: number; line: number };
+    newText: string;
+    path: string;
+    start: { character: number; line: number };
+}
+
 function answer(request: TsRequest): unknown {
     const path = `/${'path' in request ? request.path : ''}`;
 
@@ -149,6 +158,51 @@ function answer(request: TsRequest): unknown {
             projectVersion++;
 
             return null;
+
+        case 'codeActions': {
+            const diagnostics = [
+                ...service.getSyntacticDiagnostics(path),
+                ...service.getSemanticDiagnostics(path),
+            ].filter(
+                (diagnostic) =>
+                    diagnostic.start !== undefined &&
+                    diagnostic.start <= request.to &&
+                    diagnostic.start + (diagnostic.length ?? 0) >= request.from,
+            );
+            const actions: { edits: WorkerEdit[]; title: string }[] = [];
+            const seen = new Set<string>();
+
+            for (const diagnostic of diagnostics) {
+                const start = diagnostic.start ?? 0;
+                const fixes = service.getCodeFixesAtPosition(
+                    path,
+                    start,
+                    start + (diagnostic.length ?? 0),
+                    [diagnostic.code],
+                    FORMAT,
+                    PREFERENCES,
+                );
+
+                for (const fix of fixes) {
+                    if (!seen.has(fix.description)) {
+                        seen.add(fix.description);
+                        actions.push({ edits: editsOf(fix.changes), title: fix.description });
+                    }
+                }
+            }
+
+            const organized = service.organizeImports(
+                { fileName: path, type: 'file' },
+                FORMAT,
+                PREFERENCES,
+            );
+
+            if (organized.length) {
+                actions.push({ edits: editsOf(organized), title: 'Organize imports' });
+            }
+
+            return actions;
+        }
 
         case 'completionDetails': {
             const details = service.getCompletionEntryDetails(
@@ -226,6 +280,7 @@ function answer(request: TsRequest): unknown {
             }
 
             return null;
+
         case 'forget':
             for (const file of request.paths) {
                 // An open buffer is the truth for its file, whatever is on disk.
@@ -267,7 +322,107 @@ function answer(request: TsRequest): unknown {
             setFile(path, request.text);
 
             return null;
+
+        case 'prepareRename': {
+            const info = service.getRenameInfo(path, request.pos, PREFERENCES);
+
+            return info.canRename
+                ? {
+                      from: info.triggerSpan.start,
+                      name: info.displayName,
+                      to: info.triggerSpan.start + info.triggerSpan.length,
+                  }
+                : info.localizedErrorMessage;
+        }
+
+        case 'project':
+            for (const file of request.paths) {
+                projectRoots.add(`/${file}`);
+            }
+
+            projectVersion++;
+
+            return null;
+
+        case 'references':
+            return (service.getReferencesAtPosition(path, request.pos) ?? [])
+                .filter((entry) => !entry.fileName.startsWith(LIB_ROOT))
+                .map((entry) => ({
+                    ...location(entry),
+                    length: entry.textSpan.length,
+                    path: entry.fileName.slice(1),
+                }));
+
+        case 'rename': {
+            const found =
+                service.findRenameLocations(path, request.pos, false, false, PREFERENCES) ?? [];
+
+            return found
+                .filter((entry) => !entry.fileName.startsWith(LIB_ROOT))
+                .map((entry) => ({
+                    ...spanEdit(entry.fileName, entry.textSpan),
+                    newText: `${entry.prefixText ?? ''}${request.name}${entry.suffixText ?? ''}`,
+                }));
+        }
+
+        case 'signature': {
+            const help = service.getSignatureHelpItems(path, request.pos, {});
+            const item = help?.items[help.selectedItemIndex];
+
+            if (!help || !item) {
+                return null;
+            }
+
+            let label = ts.displayPartsToString(item.prefixDisplayParts);
+            const separator = ts.displayPartsToString(item.separatorDisplayParts);
+            const parameters: [number, number][] = item.parameters.map((parameter, index) => {
+                if (index > 0) {
+                    label += separator;
+                }
+
+                const start = label.length;
+
+                label += ts.displayPartsToString(parameter.displayParts);
+
+                return [start, label.length];
+            });
+
+            label += ts.displayPartsToString(item.suffixDisplayParts);
+
+            return {
+                active: help.argumentIndex,
+                count: help.items.length,
+                documentation: ts.displayPartsToString(item.documentation),
+                index: help.selectedItemIndex,
+                label,
+                parameters,
+            };
+        }
     }
+}
+
+const FORMAT: ts.FormatCodeSettings = {
+    ...ts.getDefaultFormatCodeSettings('\n'),
+    convertTabsToSpaces: true,
+    indentSize: 4,
+    tabSize: 4,
+};
+
+const PREFERENCES: ts.UserPreferences = {
+    allowRenameOfImportPath: false,
+    providePrefixAndSuffixTextForRename: false,
+    quotePreference: 'auto',
+};
+
+function editsOf(changes: readonly ts.FileTextChanges[]): WorkerEdit[] {
+    return changes.flatMap((change) =>
+        change.isNewFile || change.fileName.startsWith(LIB_ROOT)
+            ? []
+            : change.textChanges.map((text) => ({
+                  ...spanEdit(change.fileName, text.span),
+                  newText: text.newText,
+              })),
+    );
 }
 
 function location(span: { fileName: string; textSpan: ts.TextSpan }): {
@@ -283,6 +438,23 @@ function location(span: { fileName: string; textSpan: ts.TextSpan }): {
         column,
         line,
         path: span.fileName.startsWith(LIB_ROOT) ? null : span.fileName.slice(1),
+    };
+}
+
+function positionAt(text: string, offset: number): { character: number; line: number } {
+    const before = text.slice(0, offset);
+    const line = before.split('\n').length - 1;
+
+    return { character: offset - (before.lastIndexOf('\n') + 1), line };
+}
+
+function spanEdit(fileName: string, span: ts.TextSpan): Omit<WorkerEdit, 'newText'> {
+    const text = textOf(fileName) ?? '';
+
+    return {
+        end: positionAt(text, span.start + span.length),
+        path: fileName.slice(1),
+        start: positionAt(text, span.start),
     };
 }
 
