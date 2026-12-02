@@ -33,7 +33,9 @@ class HintWidget extends WidgetType {
         const span = document.createElement('span');
 
         span.className = `cm-inlay-hint${this.hint.paddingLeft ? ' cm-inlay-left' : ''}${this.hint.paddingRight ? ' cm-inlay-right' : ''}`;
-        span.textContent = this.hint.label;
+        span.append(
+            Object.assign(document.createElement('span'), { textContent: this.hint.label }),
+        );
 
         return span;
     }
