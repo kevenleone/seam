@@ -311,7 +311,8 @@
 }
 
 .cm-blame {
-    margin-left: 2.5em;
+    /* Padding, not margin: the cursor sits at the widget's edge, so a margin would push it. */
+    padding-left: 2.5em;
     color: var(--dim);
     font-family: var(--font-sans);
     font-size: 0.88em;
@@ -319,22 +320,25 @@
     user-select: none;
 }
 
-.cm-inlay-hint {
+.cm-inlay-hint > span {
     padding: 0 4px;
     border-radius: 4px;
-    color: var(--muted);
     background: color-mix(in srgb, var(--control) 70%, transparent);
+}
+
+.cm-inlay-hint {
+    color: var(--muted);
     font-family: var(--font-sans);
     font-size: 0.85em;
     user-select: none;
 }
 
 .cm-inlay-left {
-    margin-left: 0.3em;
+    padding-left: 0.3em;
 }
 
 .cm-inlay-right {
-    margin-right: 0.3em;
+    padding-right: 0.3em;
 }
 
 .changes-view .cm-mergeView {

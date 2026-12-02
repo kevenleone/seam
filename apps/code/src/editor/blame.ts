@@ -90,7 +90,7 @@ const blamePlugin = ViewPlugin.fromClass(
             const line = currentLine(state);
             const shown = state.field(blameField, false);
 
-            if (line === null || shown?.line === line) {
+            if (line === null || shown?.line === line || !state.doc.line(line).text.trim()) {
                 return;
             }
 
