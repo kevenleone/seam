@@ -3395,6 +3395,8 @@ dependencies = [
  "notify",
  "notify-debouncer-mini",
  "reqwest 0.12.28",
+ "seam-git",
+ "seam-launch",
  "serde",
  "serde_json",
  "syntect",
@@ -3410,6 +3412,20 @@ dependencies = [
  "unicode-width",
  "uuid",
 ]
+
+[[package]]
+name = "seam-git"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "seam-launch"
+version = "0.1.0"
 
 [[package]]
 name = "security-framework"
