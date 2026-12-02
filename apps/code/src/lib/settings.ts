@@ -9,6 +9,8 @@ export interface Settings {
     darkTheme: string;
     fontSize: number;
     formatOnSave: boolean;
+    /** Inferred types and parameter names, drawn in the code. */
+    inlayHints: boolean;
     /** Who last changed the cursor's line, at its end. */
     inlineBlame: boolean;
     lightTheme: string;
@@ -28,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
     darkTheme: DEFAULT_THEME.dark,
     fontSize: 13,
     formatOnSave: true,
+    inlayHints: true,
     inlineBlame: true,
     lightTheme: DEFAULT_THEME.light,
     recentFolders: [],

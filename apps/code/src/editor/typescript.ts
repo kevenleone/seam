@@ -16,6 +16,7 @@ import {
     type Definition,
     definitionNavigation,
     type HoverInfo,
+    type InlayHint,
     type IntelligenceHooks,
     type Problem,
     type Refactorer,
@@ -23,12 +24,14 @@ import {
     type RenameTarget,
     type SignatureInfo,
     type TextEdit,
+    type WorkspaceSymbol,
 } from './intelligence';
 import { refactorTools } from './refactor';
 
 export type TsRequest =
     | { files: [string, null | string][]; kind: 'files' }
     | { from: number; kind: 'codeActions'; path: string; to: number }
+    | { from: number; kind: 'inlayHints'; path: string; to: number }
     | { kind: 'close'; path: string }
     | { kind: 'completionDetails'; name: string; path: string; pos: number; source?: string }
     | { kind: 'completions'; path: string; pos: number }
@@ -37,6 +40,7 @@ export type TsRequest =
     | { kind: 'diagnostics'; path: string }
     | { kind: 'forget'; paths: string[] }
     | { kind: 'hover'; path: string; pos: number }
+    | { kind: 'navigateTo'; search: string }
     | { kind: 'open'; path: string; text: string }
     | { kind: 'prepareRename'; path: string; pos: number }
     | { kind: 'project'; paths: string[] }
@@ -212,6 +216,15 @@ export function typescriptSupport(path: string, hooks: IntelligenceHooks) {
 
 const MAX_PROJECT_FILES = 3000;
 
+/** Symbols across the folder's scripts whose names match `search`. */
+export async function typescriptWorkspaceSymbols(search: string): Promise<WorkspaceSymbol[]> {
+    starting ??= start();
+    await starting;
+    await loadProject();
+
+    return (await ask<WorkspaceSymbol[]>({ kind: 'navigateTo', search })) ?? [];
+}
+
 let project: null | Promise<void> = null;
 
 async function completionInfo(
@@ -268,6 +281,11 @@ function refactorer(path: string): Refactorer {
                 run: () => Promise.resolve(action.edits),
                 title: action.title,
             }));
+        },
+        inlayHints: async (view, from, to) => {
+            await sync(path, view.state.doc);
+
+            return (await ask<InlayHint[]>({ from, kind: 'inlayHints', path, to })) ?? [];
         },
         prepareRename: async (view, pos) => {
             await sync(path, view.state.doc);

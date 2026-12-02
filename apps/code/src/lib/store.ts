@@ -48,7 +48,8 @@ export interface DocStatus {
     readOnly: boolean;
 }
 
-export type PaletteMode = 'commands' | 'files' | 'line' | 'new' | 'recent' | 'symbols';
+export type PaletteMode =
+    'commands' | 'files' | 'line' | 'new' | 'recent' | 'symbols' | 'workspace';
 
 export type PanelTab = 'problems' | 'references' | 'terminal';
 export interface References {
@@ -67,6 +68,8 @@ export interface Toast {
 
 interface CodeState {
     active: null | string;
+    /** The file shown against the last commit, over the editor. */
+    compare: null | string;
     cursor: { column: number; line: number; selected: number };
     dialog: Dialog | null;
     docs: Record<string, DocStatus>;
@@ -116,6 +119,7 @@ interface SearchState {
 
 export const useCode = create<CodeState>(() => ({
     active: null,
+    compare: null,
     cursor: { column: 1, line: 1, selected: 0 },
     dialog: null,
     docs: {},
@@ -1355,6 +1359,10 @@ export function baseName(path: string): string {
 
 // MARK: Dialogs and toasts
 
+export function closeChanges(): void {
+    set({ compare: null });
+}
+
 export function closeDialog(choice: null | string, input?: string): void {
     const { dialog } = get();
 
@@ -1370,6 +1378,15 @@ export function dirtyPaths(): string[] {
 
 export function fileMeta(path: string): FileMeta | undefined {
     return files.get(path);
+}
+
+/** Shows `path` beside its last committed version, opening it first if needed. */
+export function openChanges(path: string): void {
+    void openFile(path).then(() => {
+        if (get().active === path) {
+            set({ compare: path });
+        }
+    });
 }
 
 /** Replaces every match in the result's files as unsaved edits, which ⌘Z undoes per file. */
