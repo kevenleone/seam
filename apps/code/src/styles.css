@@ -318,3 +318,57 @@
     pointer-events: none;
     user-select: none;
 }
+
+.cm-inlay-hint {
+    padding: 0 4px;
+    border-radius: 4px;
+    color: var(--muted);
+    background: color-mix(in srgb, var(--control) 70%, transparent);
+    font-family: var(--font-sans);
+    font-size: 0.85em;
+    user-select: none;
+}
+
+.cm-inlay-left {
+    margin-left: 0.3em;
+}
+
+.cm-inlay-right {
+    margin-right: 0.3em;
+}
+
+.changes-view .cm-mergeView {
+    min-height: 100%;
+}
+
+.changes-view .cm-merge-a .cm-changedLine,
+.changes-view .cm-deletedChunk {
+    background: var(--del-bg) !important;
+}
+
+.changes-view .cm-merge-b .cm-changedLine,
+.changes-view .cm-inlineChangedLine {
+    background: var(--add-bg) !important;
+}
+
+.changes-view .cm-merge-a .cm-changedText,
+.changes-view .cm-deletedChunk .cm-deletedText {
+    background: var(--del-line) !important;
+}
+
+.changes-view .cm-merge-b .cm-changedText {
+    background: var(--add-line) !important;
+}
+
+.changes-view .cm-merge-a .cm-changedLineGutter {
+    background: var(--del) !important;
+}
+
+.changes-view .cm-merge-b .cm-changedLineGutter {
+    background: var(--add) !important;
+}
+
+.changes-view .cm-collapsedLines {
+    color: var(--muted);
+    background: var(--panel);
+}

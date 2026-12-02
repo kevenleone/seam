@@ -559,8 +559,14 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 "Go to Symbol in File…",
                 Some("CmdOrCtrl+Shift+O"),
             )?,
+            &item(
+                "workspace-symbols",
+                "Go to Symbol in Workspace…",
+                Some("CmdOrCtrl+T"),
+            )?,
             &item("go-to-line", "Go to Line…", Some("Ctrl+G"))?,
             &PredefinedMenuItem::separator(app)?,
+            &item("open-changes", "Open Changes", None)?,
             &item("open-in-seam", "Open in Seam", None)?,
         ],
     )?;

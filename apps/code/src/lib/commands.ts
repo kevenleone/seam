@@ -15,6 +15,7 @@ import {
     cycleTab,
     focusEditor,
     formatDocument,
+    openChanges,
     redoFileAction,
     save,
     saveAll,
@@ -33,6 +34,9 @@ export interface Command {
 export const COMMANDS: Command[] = [
     { id: 'quick-open', keys: '⌘P', title: 'Go to File…' },
     { id: 'go-to-symbol', keys: '⇧⌘O', title: 'Go to Symbol in File…' },
+    { id: 'workspace-symbols', keys: '⌘T', title: 'Go to Symbol in Workspace…' },
+    { id: 'open-changes', title: 'Open Changes (Compare with HEAD)' },
+    { id: 'toggle-inlay-hints', title: 'Toggle Inlay Hints' },
     { id: 'go-to-line', keys: '⌃G', title: 'Go to Line…' },
     { id: 'find-references', keys: '⇧F12', title: 'Find All References' },
     { id: 'rename-symbol', keys: 'F2', title: 'Rename Symbol…' },
@@ -129,6 +133,14 @@ export async function runCommand(id: string): Promise<void> {
             cycleTab(1);
 
             return;
+        case 'open-changes':
+            if (state.active) {
+                openChanges(state.active);
+            } else {
+                showToast('Open a file to compare it with the last commit.');
+            }
+
+            return;
         case 'open-folder':
             await api.openFolderDialog();
 
@@ -207,6 +219,11 @@ export async function runCommand(id: string): Promise<void> {
             showToast(`Format on save is ${getSettings().formatOnSave ? 'on' : 'off'}.`);
 
             return;
+        case 'toggle-inlay-hints':
+            updateSettings({ inlayHints: !getSettings().inlayHints });
+            applySettings();
+
+            return;
         case 'toggle-panel':
             useCode.setState({ panelOpen: !state.panelOpen });
 
@@ -226,6 +243,10 @@ export async function runCommand(id: string): Promise<void> {
             return;
         case 'undo-file':
             await undoFileAction();
+
+            return;
+        case 'workspace-symbols':
+            useCode.setState({ palette: { initial: '', mode: 'workspace' } });
 
             return;
         default:

@@ -6,6 +6,7 @@ import { runCommand } from '../lib/commands';
 import {
     askText,
     baseName,
+    openChanges,
     openFile,
     renamePath,
     replaceAll,
@@ -129,7 +130,11 @@ function ChangesPanel(): ReactElement {
                         }`}
                         disabled={change.status === 'D'}
                         key={change.path}
-                        onClick={() => void openFile(change.path)}
+                        onClick={() =>
+                            change.status === 'M' || change.status === 'R'
+                                ? openChanges(change.path)
+                                : void openFile(change.path)
+                        }
                         title={change.from ? `${change.from} → ${change.path}` : change.path}
                         type="button"
                     >
