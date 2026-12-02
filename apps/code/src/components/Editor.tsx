@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view';
-import { type ReactElement, useEffect, useLayoutEffect, useRef } from 'react';
+import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { ServerStatus } from '../editor/intelligence';
 
@@ -15,11 +15,13 @@ import {
     closeTab,
     fileMeta,
     indentFor,
+    openFile,
+    recentFiles,
     showInView,
     showToast,
     useCode,
 } from '../lib/store';
-import { Icon } from './Icon';
+import { CodeMark, Icon } from './Icon';
 
 export function EditorPane(): ReactElement {
     const host = useRef<HTMLDivElement>(null);
@@ -274,28 +276,101 @@ export function Tabs(): ReactElement {
     );
 }
 
+const START: [string, string, string][] = [
+    ['Go to File', '⌘P', 'quick-open'],
+    ['Find in Files', '⇧⌘F', 'find-in-files'],
+    ['Commands', '⇧⌘P', 'commands'],
+    ['New File', '⌘N', 'new-file'],
+    ['Open Recent Folder', '⌃R', 'open-recent'],
+];
+
 function EmptyEditor(): ReactElement {
-    const rows: [string, string, string][] = [
-        ['Go to File', '⌘P', 'quick-open'],
-        ['Find in Files', '⇧⌘F', 'find-in-files'],
-        ['Commands', '⇧⌘P', 'commands'],
-        ['New File', '⌘N', 'new-file'],
-    ];
+    const name = useCode((state) => state.name);
+    const git = useCode((state) => state.git);
+    const [recent] = useState(() => recentFiles().slice(0, 6));
+    const changed = git?.changes.length ?? 0;
 
     return (
-        <div className="absolute inset-0 grid place-items-center">
-            <div className="flex flex-col gap-1.5">
-                {rows.map(([label, keys, command]) => (
-                    <button
-                        className="flex w-64 items-center justify-between rounded-md px-3 py-1.5 text-muted hover:bg-hover hover:text-fg"
-                        key={command}
-                        onClick={() => void runCommand(command)}
-                        type="button"
-                    >
-                        <span>{label}</span>
-                        <span className="font-mono text-[12px]">{keys}</span>
-                    </button>
-                ))}
+        <div className="absolute inset-0 overflow-auto">
+            <div className="mx-auto flex min-h-full max-w-[640px] flex-col justify-center gap-8 px-10 py-12">
+                <div className="flex items-center gap-4">
+                    <CodeMark size={48} />
+                    <div className="flex min-w-0 flex-col gap-1">
+                        <span className="truncate text-[22px] font-semibold tracking-tight text-fg">
+                            {name}
+                        </span>
+                        <span className="flex items-center gap-2 text-[12.5px] text-muted">
+                            {git?.branch ? (
+                                <span className="flex items-center gap-1 font-mono">
+                                    <Icon name="branch" size={12} /> {git.branch}
+                                </span>
+                            ) : null}
+                            {git ? (
+                                <span>
+                                    {changed === 0
+                                        ? 'No changes'
+                                        : `${changed} changed file${changed === 1 ? '' : 's'}`}
+                                </span>
+                            ) : (
+                                <span>Not a git repository</span>
+                            )}
+                        </span>
+                    </div>
+                </div>
+                <div className="grid grid-cols-2 gap-8">
+                    <section className="flex flex-col gap-1">
+                        <h3 className="m-0 mb-1 px-2 text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">
+                            Start
+                        </h3>
+                        {START.map(([label, keys, command]) => (
+                            <button
+                                className="flex items-center justify-between rounded-md px-2 py-1.5 text-left text-soft hover:bg-hover hover:text-fg"
+                                key={command}
+                                onClick={() => void runCommand(command)}
+                                type="button"
+                            >
+                                <span>{label}</span>
+                                <Keys keys={keys} />
+                            </button>
+                        ))}
+                        {git ? (
+                            <button
+                                className="flex items-center justify-between rounded-md px-2 py-1.5 text-left text-soft hover:bg-hover hover:text-fg"
+                                onClick={() => void runCommand('open-in-seam')}
+                                type="button"
+                            >
+                                <span>Commit in Seam</span>
+                                <Icon className="text-dim" name="external" size={12} />
+                            </button>
+                        ) : null}
+                    </section>
+                    <section className="flex min-w-0 flex-col gap-1">
+                        <h3 className="m-0 mb-1 px-2 text-[11px] font-semibold tracking-[0.08em] text-muted uppercase">
+                            Recent files
+                        </h3>
+                        {recent.length === 0 ? (
+                            <span className="px-2 py-1.5 leading-normal text-muted">
+                                Files you open in this folder appear here.
+                            </span>
+                        ) : (
+                            recent.map((path) => (
+                                <button
+                                    className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover"
+                                    key={path}
+                                    onClick={() => void openFile(path)}
+                                    title={path}
+                                    type="button"
+                                >
+                                    <Icon className="shrink-0 text-dim" name="file" size={13} />
+                                    <span className="shrink-0 text-fg">{baseName(path)}</span>
+                                    <span className="truncate text-[12px] text-muted">
+                                        {path.split('/').slice(0, -1).join('/')}
+                                    </span>
+                                </button>
+                            ))
+                        )}
+                    </section>
+                </div>
             </div>
         </div>
     );
@@ -399,6 +474,21 @@ function HunkPopover(): null | ReactElement {
                 ))}
             </pre>
         </div>
+    );
+}
+
+function Keys({ keys }: { keys: string }): ReactElement {
+    return (
+        <span className="flex gap-0.5">
+            {[...keys].map((key, index) => (
+                <kbd
+                    className="min-w-[18px] rounded border border-control-line bg-control px-1 text-center font-sans text-[11px] leading-[17px] text-muted"
+                    key={index}
+                >
+                    {key}
+                </kbd>
+            ))}
+        </span>
     );
 }
 
