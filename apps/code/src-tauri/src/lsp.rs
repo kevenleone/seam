@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
@@ -38,6 +38,26 @@ pub fn installer(language: &str) -> Option<(&'static str, &'static [&'static str
         "python" => Some(("npm", &["install", "-g", "pyright"], "Node.js")),
         _ => None,
     }
+}
+
+/// Variables a server runs with on top of the login shell's. rust-analyzer runs `cargo check`,
+/// which would otherwise create `target/` inside the project; its builds go to `cache` instead,
+/// unless the user already chose a target folder for every project.
+fn analysis_env(
+    language: &str,
+    cache: &Path,
+    root: &Path,
+    env: &HashMap<String, String>,
+) -> Vec<(String, String)> {
+    if language != "rust" || env.contains_key("CARGO_TARGET_DIR") {
+        return Vec::new();
+    }
+    let folder = crate::files::hash(root.to_string_lossy().as_bytes());
+    let target = cache.join("rust-analyzer").join(folder);
+    vec![(
+        "CARGO_TARGET_DIR".to_string(),
+        target.to_string_lossy().into_owned(),
+    )]
 }
 
 /// PATH plus where `go install` puts programs, which is often left off PATH.
@@ -149,7 +169,12 @@ pub async fn start(
         });
     };
 
-    let mut child = spawn(&program, args, root, env).map_err(|error| error.to_string())?;
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?;
+    let extra = analysis_env(language, &cache, root, env);
+    let mut child = spawn(&program, args, root, env, &extra).map_err(|error| error.to_string())?;
     let stdout = child.stdout.take().ok_or("The server has no output.")?;
     let stderr = child
         .stderr
@@ -229,12 +254,14 @@ fn spawn(
     args: &[&str],
     root: &Path,
     env: &HashMap<String, String>,
+    extra: &[(String, String)],
 ) -> std::io::Result<Child> {
     Command::new(program)
         .args(args)
         .current_dir(root)
         .env_clear()
         .envs(env)
+        .envs(extra.iter().map(|(key, value)| (key, value)))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -322,6 +349,22 @@ mod tests {
         ]);
 
         assert_eq!(server_path(&env), "/usr/bin:/opt/go/bin:/Users/me/go/bin");
+    }
+
+    #[test]
+    fn rust_analyzer_builds_outside_the_project() {
+        let env = HashMap::new();
+        let extra = analysis_env("rust", Path::new("/cache"), Path::new("/work/app"), &env);
+
+        assert_eq!(extra.len(), 1);
+        assert_eq!(extra[0].0, "CARGO_TARGET_DIR");
+        assert!(extra[0].1.starts_with("/cache/rust-analyzer/"));
+        assert!(analysis_env("go", Path::new("/cache"), Path::new("/work/app"), &env).is_empty());
+
+        let chosen = HashMap::from([("CARGO_TARGET_DIR".to_string(), "/builds".to_string())]);
+        assert!(
+            analysis_env("rust", Path::new("/cache"), Path::new("/work/app"), &chosen).is_empty()
+        );
     }
 
     #[test]
