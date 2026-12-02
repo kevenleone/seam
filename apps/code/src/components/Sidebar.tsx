@@ -465,7 +465,7 @@ function SearchPanel(): ReactElement {
         <>
             <Header title="Search" />
             <div className="flex flex-col gap-1.5 px-3 pb-2">
-                <div className="flex items-center rounded-md border border-control-line bg-control pr-1 focus-within:border-accent">
+                <div className="field pr-1">
                     <input
                         autoFocus
                         className="min-w-0 flex-1 bg-transparent px-2 py-1.5 font-mono text-[12.5px] text-fg outline-none"
@@ -494,7 +494,7 @@ function SearchPanel(): ReactElement {
                         text=".*"
                     />
                 </div>
-                <div className="flex items-center gap-1 rounded-md border border-control-line bg-control pr-1 focus-within:border-accent">
+                <div className="field gap-1 pr-1">
                     <input
                         className="min-w-0 flex-1 bg-transparent px-2 py-1.5 font-mono text-[12.5px] text-fg outline-none"
                         onChange={(event) => setSearch({ replace: event.target.value })}
