@@ -1,0 +1,10 @@
+[package]
+name = "seam-launch"
+version = "0.1.0"
+description = "Puts an app's launcher on PATH as a command, the way Seam and Seam Code install theirs"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[dev-dependencies]
+tempfile = "3"
