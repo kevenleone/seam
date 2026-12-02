@@ -57,6 +57,13 @@ pub fn target(url: &Url) -> Option<(PathBuf, Option<Position>)> {
     }
 }
 
+/// A link from a page that may go to the browser or mail app: web and mail addresses only, never
+/// a file, an app's own scheme, or anything `open` would run.
+pub fn external(link: &str) -> Option<Url> {
+    let url = Url::parse(link).ok()?;
+    matches!(url.scheme(), "http" | "https" | "mailto").then_some(url)
+}
+
 fn absolute(
     path: PathBuf,
     line: Option<u32>,
@@ -123,6 +130,16 @@ mod tests {
                 })
             ))
         );
+    }
+
+    #[test]
+    fn only_web_and_mail_links_leave_the_app() {
+        assert!(external("https://example.com/a?b=c").is_some());
+        assert!(external("mailto:someone@example.com").is_some());
+        assert!(external("file:///Applications/Calculator.app").is_none());
+        assert!(external("seam-code://open?path=/tmp/a").is_none());
+        assert!(external("/etc/passwd").is_none());
+        assert!(external("-a Terminal").is_none());
     }
 
     #[test]

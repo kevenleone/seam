@@ -24,12 +24,15 @@ import {
 } from '../lib/store';
 import { ChangesView } from './ChangesView';
 import { CodeMark, Icon } from './Icon';
+import { isMarkdown, MarkdownPreview } from './MarkdownPreview';
 
 export function EditorPane(): ReactElement {
     const host = useRef<HTMLDivElement>(null);
     const active = useCode((state) => state.active);
     const unopenable = useCode((state) => (active ? state.unopenable[active] : undefined));
     const compare = useCode((state) => state.compare);
+    const preview = useCode((state) => state.preview);
+    const previewing = Boolean(preview && active && !unopenable && isMarkdown(active));
     const settings = useSettings();
 
     useLayoutEffect(() => {
@@ -54,9 +57,14 @@ export function EditorPane(): ReactElement {
     return (
         <div className="relative min-h-0 flex-1" style={{ fontSize: settings.fontSize }}>
             <div
-                className={`absolute inset-0 ${active && !unopenable ? '' : 'invisible'}`}
+                className={`absolute inset-y-0 left-0 ${previewing ? 'right-1/2' : 'right-0'} ${active && !unopenable ? '' : 'invisible'}`}
                 ref={host}
             />
+            {previewing ? (
+                <div className="absolute inset-y-0 right-0 left-1/2 flex border-l border-line bg-app">
+                    <MarkdownPreview key={active} path={active!} />
+                </div>
+            ) : null}
             {active && unopenable ? (
                 <div className="absolute inset-0 grid place-items-center text-muted">
                     {unopenable === 'binary'
@@ -82,6 +90,7 @@ const STATUS_CLASS: Record<string, string> = {
 
 export function Breadcrumbs(): null | ReactElement {
     const active = useCode((state) => state.active);
+    const preview = useCode((state) => state.preview);
     const name = useCode((state) => state.name);
 
     if (!active) {
@@ -101,6 +110,17 @@ export function Breadcrumbs(): null | ReactElement {
                     <span className={index === parts.length - 1 ? 'text-soft' : ''}>{part}</span>
                 </span>
             ))}
+            {isMarkdown(active) ? (
+                <button
+                    aria-pressed={preview}
+                    className={`ml-auto rounded px-1.5 leading-[18px] ${preview ? 'bg-accent-bg text-fg' : 'hover:bg-hover hover:text-fg'}`}
+                    onClick={() => void runCommand('toggle-preview')}
+                    title="Toggle Markdown preview (⇧⌘V)"
+                    type="button"
+                >
+                    Preview
+                </button>
+            ) : null}
         </nav>
     );
 }

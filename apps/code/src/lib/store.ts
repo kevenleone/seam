@@ -80,6 +80,8 @@ interface CodeState {
     palette: { initial: string; mode: PaletteMode } | null;
     panelOpen: boolean;
     panelTab: PanelTab;
+    /** Markdown files show a rendered preview beside the editor. */
+    preview: boolean;
     problems: Record<string, Problem[]>;
     references: null | References;
     root: string;
@@ -130,6 +132,7 @@ export const useCode = create<CodeState>(() => ({
     palette: null,
     panelOpen: false,
     panelTab: 'problems',
+    preview: false,
     problems: {},
     references: null,
     root: '',
@@ -346,8 +349,19 @@ function offsetIn(doc: Text, position: { character: number; line: number }): num
     return Math.min(line.to, line.from + position.character);
 }
 
+const docWatchers = new Set<(path: string) => void>();
+
+/** Calls `watcher` with the path of each file whose text changes; returns the unsubscribe. */
+export function watchDocs(watcher: (path: string) => void): () => void {
+    docWatchers.add(watcher);
+
+    return () => docWatchers.delete(watcher);
+}
+
 function onChange(path: string, state: EditorState): void {
     const meta = files.get(path);
+
+    docWatchers.forEach((watcher) => watcher(path));
 
     if (path === viewPath) {
         updateCursor(state);

@@ -3,9 +3,17 @@ import type { EditorView } from '@codemirror/view';
 import { openSearchPanel } from '@codemirror/search';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
+import { isMarkdown } from '../components/MarkdownPreview';
 import { findReferences, quickFix, renameSymbol } from '../editor/refactor';
 import { api } from './api';
-import { effectiveMode, getSettings, updateSettings } from './settings';
+import {
+    DEFAULT_SETTINGS,
+    effectiveMode,
+    getSettings,
+    MAX_FONT_SIZE,
+    MIN_FONT_SIZE,
+    updateSettings,
+} from './settings';
 import {
     applySettings,
     askText,
@@ -55,9 +63,13 @@ export const COMMANDS: Command[] = [
     { id: 'show-files', keys: '⇧⌘E', title: 'Show Files' },
     { id: 'show-changes', keys: '⇧⌘G', title: 'Show Changes' },
     { id: 'toggle-sidebar', keys: '⌘B', title: 'Toggle Sidebar' },
+    { id: 'toggle-preview', keys: '⇧⌘V', title: 'Toggle Markdown Preview' },
     { id: 'toggle-panel', keys: '⌃`', title: 'Toggle Terminal and Problems' },
     { id: 'show-problems', keys: '⇧⌘M', title: 'Show Problems' },
     { id: 'toggle-wrap', keys: '⌥Z', title: 'Toggle Word Wrap' },
+    { id: 'zoom-in', keys: '⌘+', title: 'Bigger Code Text' },
+    { id: 'zoom-out', keys: '⌘−', title: 'Smaller Code Text' },
+    { id: 'zoom-reset', keys: '⌘0', title: 'Reset Code Text Size' },
     { id: 'toggle-blame', title: 'Toggle Inline Blame' },
     { id: 'toggle-format-on-save', title: 'Toggle Format on Save' },
     { id: 'toggle-theme', title: 'Toggle Light and Dark' },
@@ -228,6 +240,14 @@ export async function runCommand(id: string): Promise<void> {
             useCode.setState({ panelOpen: !state.panelOpen });
 
             return;
+        case 'toggle-preview':
+            if (state.active && isMarkdown(state.active)) {
+                useCode.setState({ preview: !state.preview });
+            } else {
+                showToast('Open a Markdown file to preview it.');
+            }
+
+            return;
         case 'toggle-sidebar':
             useCode.setState({ sideOpen: !state.sideOpen });
 
@@ -247,6 +267,12 @@ export async function runCommand(id: string): Promise<void> {
             return;
         case 'workspace-symbols':
             useCode.setState({ palette: { initial: '', mode: 'workspace' } });
+
+            return;
+        case 'zoom-in':
+        case 'zoom-out':
+        case 'zoom-reset':
+            zoom(id);
 
             return;
         default:
@@ -285,4 +311,23 @@ function showSide(side: Side): void {
     const state = useCode.getState();
 
     useCode.setState({ side, sideOpen: !(state.sideOpen && state.side === side) });
+}
+
+/** Changes only the editor's text size, a point at a time; the rest of the window stays put. */
+function zoom(id: 'zoom-in' | 'zoom-out' | 'zoom-reset'): void {
+    const current = getSettings().fontSize;
+    const next =
+        id === 'zoom-reset'
+            ? DEFAULT_SETTINGS.fontSize
+            : Math.min(
+                  MAX_FONT_SIZE,
+                  Math.max(MIN_FONT_SIZE, Math.round(current) + (id === 'zoom-in' ? 1 : -1)),
+              );
+
+    if (next !== current) {
+        updateSettings({ fontSize: next });
+        applySettings();
+    }
+
+    showToast(`Code text ${next} pt`);
 }

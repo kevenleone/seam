@@ -13,7 +13,14 @@ import { ACCENTS, type Mode, themesFor } from '../../../../../src/lib/themes';
 import { useAppVersion } from '../../../../../src/lib/version';
 import { api } from '../../lib/api';
 import { COMMANDS } from '../../lib/commands';
-import { effectiveMode, type Theme, updateSettings, useSettings } from '../../lib/settings';
+import {
+    effectiveMode,
+    MAX_FONT_SIZE,
+    MIN_FONT_SIZE,
+    type Theme,
+    updateSettings,
+    useSettings,
+} from '../../lib/settings';
 import { showToast } from '../../lib/store';
 import { CodeMark } from '../Icon';
 
@@ -157,8 +164,8 @@ export function AppearancePane(): ReactElement {
                 <input
                     aria-label="Code size"
                     className="w-[140px] accent-[var(--accent)]"
-                    max={18}
-                    min={11}
+                    max={MAX_FONT_SIZE}
+                    min={MIN_FONT_SIZE}
                     onChange={(event) => updateSettings({ fontSize: Number(event.target.value) })}
                     step={0.5}
                     type="range"

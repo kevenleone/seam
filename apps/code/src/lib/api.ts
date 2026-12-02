@@ -33,6 +33,7 @@ export const api = {
     lspStart: (language: string): Promise<LspStarted> => invoke('lsp_start', { language }),
     openFolderDialog: (): Promise<void> => invoke('open_folder_dialog'),
     openInSeam: (): Promise<void> => invoke('open_in_seam'),
+    openLink: (url: string): Promise<void> => invoke('open_link', { url }),
     openRecent: (path: string): Promise<void> => invoke('open_recent', { path }),
     openSettingsWindow: (): Promise<void> => invoke('open_settings_window'),
     readFile: (path: string): Promise<Content> => invoke('read_file', { path }),
