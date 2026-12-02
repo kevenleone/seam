@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.15.0](https://github.com/kevenleone/seam/compare/v0.14.0...v0.15.0) (2026-12-02)
+
+
+### Features
+
+* **code:** colour and structure the hover card ([cae3832](https://github.com/kevenleone/seam/commit/cae38328ef27c350fb1316907769b262f2031655))
+* **code:** folder overview in the empty editor ([c872045](https://github.com/kevenleone/seam/commit/c87204573b14c0cad79f9e559ca3ea00a1dfbf27))
+* **code:** link on ⌘-hover and smoother jumps to a line ([4db93d8](https://github.com/kevenleone/seam/commit/4db93d832161811c86a8eaa5d00d6c350291fc86))
+
+
+### Bug Fixes
+
+* **code:** keep the jump to a line when a link opens a new file ([bd64b71](https://github.com/kevenleone/seam/commit/bd64b71da442eb81ec456c5b1fd220d88db83ee9))
+* **code:** let the editor's styles load in release builds ([cccef36](https://github.com/kevenleone/seam/commit/cccef36829c257c125e6ac0536d27aef6b326080))
+* **code:** one quiet focus ring on the search fields ([efde756](https://github.com/kevenleone/seam/commit/efde7568009302a0117052780ac8c9e4d1dd0f5e))
+
 ## [0.14.0](https://github.com/kevenleone/seam/compare/v0.13.0...v0.14.0) (2026-12-02)
 
 
