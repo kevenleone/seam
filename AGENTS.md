@@ -197,7 +197,11 @@ Seam the way Finder would (`open -b app.seam.desktop <folder>`). It never embeds
   endings, BOM, permissions and symlinks, and it refuses to write when the file on
   disk is no longer the one the editor read. Deleting moves to the Trash.
   `format.rs` runs rustfmt, gofmt and ruff or black from the login shell's
-  PATH, never from inside the folder. `cli.rs` is the `seam-code` command;
+  PATH, never from inside the folder.
+  `lsp.rs` runs rust-analyzer, gopls and pyright the same way and only frames
+  their JSON-RPC; the client is `src/editor/lsp.ts`. They start only in folders
+  the user trusts, since they build the project. TypeScript needs no server: its
+  own language service runs in a worker (`src/editor/ts.worker.ts`). `cli.rs` is the `seam-code` command;
   the launcher in `resources/seam-code` runs it.
 - `apps/code/src/`: React and CodeMirror 6. `lib/store.ts` holds one
   `EditorState` per open file and swaps them through one `EditorView`. Unsaved
