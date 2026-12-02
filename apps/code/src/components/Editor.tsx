@@ -12,6 +12,7 @@ import {
     activate,
     attachView,
     baseName,
+    closeChanges,
     closeTab,
     fileMeta,
     indentFor,
@@ -21,12 +22,14 @@ import {
     showToast,
     useCode,
 } from '../lib/store';
+import { ChangesView } from './ChangesView';
 import { CodeMark, Icon } from './Icon';
 
 export function EditorPane(): ReactElement {
     const host = useRef<HTMLDivElement>(null);
     const active = useCode((state) => state.active);
     const unopenable = useCode((state) => (active ? state.unopenable[active] : undefined));
+    const compare = useCode((state) => state.compare);
     const settings = useSettings();
 
     useLayoutEffect(() => {
@@ -42,7 +45,11 @@ export function EditorPane(): ReactElement {
 
     useLayoutEffect(() => {
         showInView(unopenable ? null : active);
-    }, [active, unopenable]);
+
+        if (compare && compare !== active) {
+            closeChanges();
+        }
+    }, [active, compare, unopenable]);
 
     return (
         <div className="relative min-h-0 flex-1" style={{ fontSize: settings.fontSize }}>
@@ -58,6 +65,7 @@ export function EditorPane(): ReactElement {
                 </div>
             ) : null}
             {!active ? <EmptyEditor /> : null}
+            {compare && compare === active ? <ChangesView key={compare} path={compare} /> : null}
             <HunkPopover />
         </div>
     );
