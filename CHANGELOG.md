@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.13.0](https://github.com/kevenleone/seam/compare/v0.12.0...v0.13.0) (2026-12-02)
+
+
+### Features
+
+* **code:** add completions, and language servers for Rust, Go and Python ([333b0e8](https://github.com/kevenleone/seam/commit/333b0e89ca1f81a5dfaf8732b1d1bf08c6dd41b9))
+* **code:** add the editor: files, search, tabs, formatting, change gutter and TypeScript hover ([f78691f](https://github.com/kevenleone/seam/commit/f78691ffc2646be55698a5191d5b958f6e2e7f5f))
+* **code:** add the Seam Code app and its seam-code command ([bea1a10](https://github.com/kevenleone/seam/commit/bea1a108772665fdce192433bf755c6a6b3f6f92))
+* **code:** give the welcome window and settings Seam's layout ([8bdc2cf](https://github.com/kevenleone/seam/commit/8bdc2cf32becb4a92acee42623cc042f26f1de91))
+
+
+### Refactoring
+
+* move the git engine into its own crate ([e9e5c91](https://github.com/kevenleone/seam/commit/e9e5c91bf2f498909a0ff70ef327200dbc1c42cf))
+* share the PATH command installer as a crate ([84c6d5e](https://github.com/kevenleone/seam/commit/84c6d5ebe8634fa0e3d5a58b6830a0b753dfb47e))
+* share the settings frame with Seam Code ([a042ac1](https://github.com/kevenleone/seam/commit/a042ac106de9a7c0b8f89e21f1e815a96fe45dd6))
+
+
+### Documentation
+
+* describe Seam Code and the shared crates ([a5f2156](https://github.com/kevenleone/seam/commit/a5f21560324b7f26e2e03330ce5b6327e491a89c))
+* describe Seam Code's language servers ([b17e749](https://github.com/kevenleone/seam/commit/b17e7497b25912b9561978e8879120afbf5690e1))
+
 ## [0.12.0](https://github.com/kevenleone/seam/compare/v0.11.1...v0.12.0) (2026-11-16)
 
 
