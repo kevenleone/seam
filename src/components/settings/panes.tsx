@@ -366,7 +366,7 @@ export function AppearancePane() {
                             }
                             type="button"
                         >
-                            <ThemePreview theme={theme} />
+                            <ThemePreview accent={settings.accent} theme={theme} />
                             <span
                                 className={`truncate text-[12px] ${active ? 'font-semibold' : 'text-soft'}`}
                             >
