@@ -9,6 +9,7 @@ export function BottomPanel(): null | ReactElement {
     const open = useCode((state) => state.panelOpen);
     const tab = useCode((state) => state.panelTab);
     const problems = useCode((state) => state.problems);
+    const references = useCode((state) => state.references);
     const [height, setHeight] = useState(() => Number(localStorage.getItem(HEIGHT_KEY)) || 220);
 
     if (!open) {
@@ -77,6 +78,9 @@ export function BottomPanel(): null | ReactElement {
                 >
                     {tabButton('terminal', 'Terminal')}
                     {tabButton('problems', 'Problems', count)}
+                    {references
+                        ? tabButton('references', 'References', references.items.length)
+                        : null}
                     <span className="flex-1" />
                     <button
                         aria-label="Hide panel"
@@ -89,7 +93,13 @@ export function BottomPanel(): null | ReactElement {
                     </button>
                 </div>
                 <div className="min-h-0 flex-1 overflow-auto">
-                    {tab === 'terminal' ? <TerminalSoon /> : <ProblemList />}
+                    {tab === 'terminal' ? (
+                        <TerminalSoon />
+                    ) : tab === 'references' ? (
+                        <ReferenceList />
+                    ) : (
+                        <ProblemList />
+                    )}
                 </div>
             </section>
         </>
@@ -132,6 +142,70 @@ function ProblemList(): ReactElement {
                 )),
             )}
         </ul>
+    );
+}
+
+function ReferenceList(): ReactElement {
+    const references = useCode((state) => state.references);
+
+    if (!references) {
+        return <p className="m-0 px-4 py-2 text-muted">Press ⇧F12 on a name to list its uses.</p>;
+    }
+
+    const files = [...new Set(references.items.map((item) => item.path))];
+
+    return (
+        <div className="px-1.5 pb-2">
+            <p className="m-0 px-2.5 pt-0.5 pb-1.5 text-[12px] text-muted">
+                {references.items.length} reference{references.items.length === 1 ? '' : 's'} to{' '}
+                <code className="font-mono text-fg">{references.symbol}</code> in {files.length}{' '}
+                file{files.length === 1 ? '' : 's'}
+            </p>
+            {files.map((path) => (
+                <div key={path}>
+                    <div className="flex items-center gap-1.5 px-2.5 py-1 text-fg" title={path}>
+                        <Icon className="shrink-0 text-dim" name="file" size={13} />
+                        <span className="shrink-0">{baseName(path)}</span>
+                        <span className="truncate text-[12px] text-muted">
+                            {path.split('/').slice(0, -1).join('/')}
+                        </span>
+                    </div>
+                    {references.items
+                        .filter((item) => item.path === path)
+                        .map((item) => {
+                            const text = item.preview;
+                            const indent = text.length - text.trimStart().length;
+                            const start = item.column - 1;
+                            const end = start + item.length;
+
+                            return (
+                                <button
+                                    className="flex w-full items-baseline gap-3 rounded-md py-0.5 pr-2.5 pl-8 text-left hover:bg-hover"
+                                    key={`${item.line}:${item.column}`}
+                                    onClick={() =>
+                                        void openFile(path, {
+                                            column: item.column,
+                                            line: item.line,
+                                        })
+                                    }
+                                    type="button"
+                                >
+                                    <span className="w-8 shrink-0 text-right font-mono text-[11.5px] text-dim">
+                                        {item.line}
+                                    </span>
+                                    <span className="truncate font-mono text-[12px] text-soft">
+                                        {text.slice(indent, Math.max(indent, start))}
+                                        <mark className="rounded-sm bg-accent-bg text-fg">
+                                            {text.slice(start, end)}
+                                        </mark>
+                                        {text.slice(end)}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                </div>
+            ))}
+        </div>
     );
 }
 

@@ -9,7 +9,13 @@ import { EditorView } from '@codemirror/view';
 import { create } from 'zustand';
 
 import type { HunkRequest } from '../editor/gutter';
-import type { Definition, Problem, ServerStatus } from '../editor/intelligence';
+import type {
+    Definition,
+    Problem,
+    Reference,
+    ServerStatus,
+    TextEdit,
+} from '../editor/intelligence';
 import type { Entry, Eol, FsChanged, GitState, Query, SearchResult } from './types';
 
 import { flashLine } from '../editor/flash';
@@ -44,7 +50,12 @@ export interface DocStatus {
 
 export type PaletteMode = 'commands' | 'files' | 'line' | 'new' | 'recent' | 'symbols';
 
-export type PanelTab = 'problems' | 'terminal';
+export type PanelTab = 'problems' | 'references' | 'terminal';
+export interface References {
+    items: ({ preview: string } & Reference)[];
+    symbol: string;
+}
+
 export type Side = 'changes' | 'files' | 'search';
 
 export interface Toast {
@@ -67,6 +78,7 @@ interface CodeState {
     panelOpen: boolean;
     panelTab: PanelTab;
     problems: Record<string, Problem[]>;
+    references: null | References;
     root: string;
     search: SearchState;
     /** Each language server's state, by language. */
@@ -115,6 +127,7 @@ export const useCode = create<CodeState>(() => ({
     panelOpen: false,
     panelTab: 'problems',
     problems: {},
+    references: null,
     root: '',
     search: {
         busy: false,
@@ -216,6 +229,64 @@ export function stateOf(path: string): EditorState | undefined {
     return view && viewPath === path ? view.state : states.get(path);
 }
 
+/**
+ * Applies a rename's or a fix's edits as unsaved changes, opening the files it touches as tabs.
+ * Saving them goes through the usual check that the file on disk is still the one read.
+ */
+async function applyEdits(edits: TextEdit[], label: string): Promise<boolean> {
+    const byPath = new Map<string, TextEdit[]>();
+
+    for (const edit of edits) {
+        byPath.set(edit.path, [...(byPath.get(edit.path) ?? []), edit]);
+    }
+
+    for (const path of byPath.keys()) {
+        if (!(await loadBuffer(path).catch(() => false)) || get().docs[path]?.readOnly) {
+            showToast(`${label} needs to change ${path}, which can’t be edited here.`, 'error');
+
+            return false;
+        }
+    }
+
+    let count = 0;
+
+    for (const [path, list] of byPath) {
+        const doc = stateOf(path)!.doc;
+        const changes = list
+            .map((edit) => ({
+                from: offsetIn(doc, edit.start),
+                insert: edit.newText,
+                to: offsetIn(doc, edit.end),
+            }))
+            .sort((first, second) => first.from - second.from || first.to - second.to)
+            .filter(
+                (change, index, all) =>
+                    index === 0 ||
+                    change.from !== all[index - 1].from ||
+                    change.to !== all[index - 1].to,
+            );
+
+        count += changes.length;
+        dispatchTo(path, { changes, userEvent: 'input.refactor' });
+    }
+
+    const { tabs } = get();
+    const opened = [...byPath.keys()].filter((path) => !tabs.includes(path));
+
+    if (opened.length) {
+        set({ tabs: [...tabs, ...opened] });
+        saveSession();
+    }
+
+    if (byPath.size > 1 || !byPath.has(viewPath ?? '')) {
+        showToast(
+            `${label}: ${count} change${count === 1 ? '' : 's'} in ${byPath.size} file${byPath.size === 1 ? '' : 's'}, not saved yet. Each file’s ⌘Z undoes it there.`,
+        );
+    }
+
+    return true;
+}
+
 function dispatchTo(path: string, spec: TransactionSpec): void {
     if (view && viewPath === path) {
         view.dispatch(spec);
@@ -263,6 +334,14 @@ function glideTo(editor: EditorView, anchor: number): void {
     }, 450);
 }
 
+// MARK: Buffers
+
+function offsetIn(doc: Text, position: { character: number; line: number }): number {
+    const line = doc.line(Math.min(doc.lines, Math.max(1, position.line + 1)));
+
+    return Math.min(line.to, line.from + position.character);
+}
+
 function onChange(path: string, state: EditorState): void {
     const meta = files.get(path);
 
@@ -277,8 +356,6 @@ function onChange(path: string, state: EditorState): void {
     setDoc(path, { dirty: !state.doc.eq(meta.savedDoc) });
     scheduleDraft(path);
 }
-
-// MARK: Buffers
 
 function onDefinition(definition: Definition): void {
     if (!definition.path) {
@@ -363,6 +440,36 @@ function setDoc(path: string, patch: Partial<DocStatus>): void {
     set({ docs: { ...get().docs, [path]: next } });
 }
 
+async function showReferences(symbol: string, found: Reference[]): Promise<void> {
+    const paths = [...new Set(found.map((item) => item.path))];
+    const unopened = paths.filter((path) => !stateOf(path));
+    const texts = unopened.length ? await api.readTexts(unopened) : [];
+    const linesOf = new Map<string, string[]>();
+
+    unopened.forEach((path, index) => linesOf.set(path, (texts[index] ?? '').split('\n')));
+
+    const preview = (item: Reference): string => {
+        const doc = stateOf(item.path)?.doc;
+
+        if (doc) {
+            return item.line <= doc.lines ? doc.line(item.line).text : '';
+        }
+
+        return linesOf.get(item.path)?.[item.line - 1]?.replace(/\r$/, '') ?? '';
+    };
+
+    const items = found
+        .map((item) => ({ ...item, preview: preview(item) }))
+        .sort(
+            (first, second) =>
+                first.path.localeCompare(second.path) ||
+                first.line - second.line ||
+                first.column - second.column,
+        );
+
+    set({ panelOpen: true, panelTab: 'references', references: { items, symbol } });
+}
+
 function updateCursor(state: EditorState): void {
     const range = state.selection.main;
     const line = state.doc.lineAt(range.head);
@@ -382,8 +489,11 @@ function updateCursor(state: EditorState): void {
 const hooks = {
     onChange,
     onDefinition,
+    onEdits: applyEdits,
     onHunk: (request: HunkRequest) => set({ hunk: request }),
+    onNotice: (message: string) => showToast(message),
     onProblems,
+    onReferences: (symbol: string, found: Reference[]) => void showReferences(symbol, found),
     onSelection: (path: string, state: EditorState) => {
         if (path === viewPath) {
             updateCursor(state);

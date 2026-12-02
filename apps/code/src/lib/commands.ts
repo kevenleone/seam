@@ -1,6 +1,9 @@
+import type { EditorView } from '@codemirror/view';
+
 import { openSearchPanel } from '@codemirror/search';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
+import { findReferences, quickFix, renameSymbol } from '../editor/refactor';
 import { api } from './api';
 import { effectiveMode, getSettings, updateSettings } from './settings';
 import {
@@ -31,6 +34,10 @@ export const COMMANDS: Command[] = [
     { id: 'quick-open', keys: '⌘P', title: 'Go to File…' },
     { id: 'go-to-symbol', keys: '⇧⌘O', title: 'Go to Symbol in File…' },
     { id: 'go-to-line', keys: '⌃G', title: 'Go to Line…' },
+    { id: 'find-references', keys: '⇧F12', title: 'Find All References' },
+    { id: 'rename-symbol', keys: 'F2', title: 'Rename Symbol…' },
+    { id: 'quick-fix', keys: '⌘.', title: 'Quick Fix and Refactor…' },
+    { id: 'show-references', title: 'Show References' },
     { id: 'new-file', keys: '⌘N', title: 'New File…' },
     { id: 'new-folder', title: 'New Folder…' },
     { id: 'save', keys: '⌘S', title: 'Save' },
@@ -47,6 +54,7 @@ export const COMMANDS: Command[] = [
     { id: 'toggle-panel', keys: '⌃`', title: 'Toggle Terminal and Problems' },
     { id: 'show-problems', keys: '⇧⌘M', title: 'Show Problems' },
     { id: 'toggle-wrap', keys: '⌥Z', title: 'Toggle Word Wrap' },
+    { id: 'toggle-blame', title: 'Toggle Inline Blame' },
     { id: 'toggle-format-on-save', title: 'Toggle Format on Save' },
     { id: 'toggle-theme', title: 'Toggle Light and Dark' },
     { id: 'settings', keys: '⌘,', title: 'Settings…' },
@@ -93,6 +101,10 @@ export async function runCommand(id: string): Promise<void> {
             );
 
             return;
+        case 'find-references':
+            onView(findReferences);
+
+            return;
         case 'format':
             await formatDocument();
 
@@ -137,12 +149,20 @@ export async function runCommand(id: string): Promise<void> {
             cycleTab(-1);
 
             return;
+        case 'quick-fix':
+            onView(quickFix);
+
+            return;
         case 'quick-open':
             useCode.setState({ palette: { initial: '', mode: 'files' } });
 
             return;
         case 'redo-file':
             await redoFileAction();
+
+            return;
+        case 'rename-symbol':
+            onView(renameSymbol);
 
             return;
         case 'save':
@@ -169,8 +189,17 @@ export async function runCommand(id: string): Promise<void> {
             useCode.setState({ panelOpen: true, panelTab: 'problems' });
 
             return;
+        case 'show-references':
+            useCode.setState({ panelOpen: true, panelTab: 'references' });
+
+            return;
         case 'show-search':
             showSide('search');
+
+            return;
+        case 'toggle-blame':
+            updateSettings({ inlineBlame: !getSettings().inlineBlame });
+            applySettings();
 
             return;
         case 'toggle-format-on-save':
@@ -220,6 +249,14 @@ async function newPath(dir: boolean): Promise<void> {
 
     if (path) {
         await createFile(path, dir);
+    }
+}
+
+function onView(run: (view: EditorView) => boolean): void {
+    const view = currentView();
+
+    if (!view || !run(view)) {
+        showToast('Open a TypeScript, JavaScript, Python, Rust or Go file first.');
     }
 }
 

@@ -224,3 +224,97 @@
         animation: none;
     }
 }
+
+.rename-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px 4px 4px;
+}
+
+.rename-box input {
+    width: 220px;
+    padding: 3px 6px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--control-line));
+    border-radius: 4px;
+    outline: none;
+    color: var(--fg);
+    background: var(--app);
+    font: 12.5px/1.5 var(--font-mono);
+}
+
+.rename-hint {
+    color: var(--muted);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.action-menu {
+    display: flex;
+    flex-direction: column;
+    min-width: 220px;
+    max-width: 480px;
+    max-height: 260px;
+    padding: 4px;
+    overflow-y: auto;
+}
+
+.action-item {
+    padding: 4px 8px;
+    border-radius: 5px;
+    color: var(--fg-soft);
+    font-size: 12.5px;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.action-item:hover,
+.action-item[aria-selected='true'] {
+    color: var(--fg);
+    background: var(--accent-bg);
+}
+
+.signature-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 560px;
+    padding: 6px 10px;
+}
+
+.signature-label {
+    color: var(--fg-soft);
+    font: 12.5px/1.5 var(--font-mono);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.signature-active {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.signature-count {
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.signature-doc {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.cm-blame {
+    margin-left: 2.5em;
+    color: var(--dim);
+    font-family: var(--font-sans);
+    font-size: 0.88em;
+    pointer-events: none;
+    user-select: none;
+}
