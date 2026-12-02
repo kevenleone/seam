@@ -164,3 +164,63 @@
     background: var(--control);
     font: 10.5px/1.6 var(--font-sans);
 }
+
+.field {
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--control-line);
+    border-radius: 6px;
+    background: var(--control);
+    transition:
+        border-color 120ms,
+        box-shadow 120ms;
+}
+
+.field:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--control-line));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.field input:focus-visible {
+    outline: none;
+}
+
+.cm-definition-link {
+    cursor: pointer;
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.cm-flash-line {
+    animation: flash-line 1s ease-out;
+}
+
+@keyframes flash-line {
+    0%,
+    30% {
+        background-color: color-mix(in srgb, var(--accent) 16%, transparent);
+    }
+    100% {
+        background-color: transparent;
+    }
+}
+
+.cm-swap .cm-content,
+.cm-swap .cm-gutters {
+    animation: swap-in 140ms ease-out;
+}
+
+@keyframes swap-in {
+    from {
+        opacity: 0.35;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cm-flash-line,
+    .cm-swap .cm-content,
+    .cm-swap .cm-gutters {
+        animation: none;
+    }
+}

@@ -12,6 +12,7 @@ import type { HunkRequest } from '../editor/gutter';
 import type { Definition, Problem, ServerStatus } from '../editor/intelligence';
 import type { Entry, Eol, FsChanged, GitState, Query, SearchResult } from './types';
 
+import { flashLine } from '../editor/flash';
 import { canFormat, format, type PrettierConfig, readPrettierConfig } from '../editor/format';
 import { baseFacet, baseFor } from '../editor/gutter';
 import { closeServerFile, installServer, type ServerLanguage, trustFolder } from '../editor/lsp';
@@ -187,8 +188,16 @@ export function showInView(path: null | string): void {
     pendingReveal = null;
 
     if (viewPath !== path) {
+        const switching = viewPath !== null;
+
         view.setState(next);
         viewPath = path;
+
+        if (switching) {
+            view.dom.classList.remove('cm-swap');
+            void view.dom.offsetWidth;
+            view.dom.classList.add('cm-swap');
+        }
 
         const top = scrolls.get(path) ?? 0;
 
@@ -227,6 +236,33 @@ function dispatchTo(path: string, spec: TransactionSpec): void {
     }
 }
 
+/** Scrolls `anchor` to the middle with a short glide; a long way is mostly jumped first. */
+function glideTo(editor: EditorView, anchor: number): void {
+    const scroller = editor.scrollDOM;
+    const block = editor.lineBlockAt(anchor);
+    const offset = editor.documentTop - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    const goal = Math.max(0, offset + block.top + block.height / 2 - scroller.clientHeight / 2);
+    const distance = goal - scroller.scrollTop;
+    const path = viewPath;
+
+    if (Math.abs(distance) < 2) {
+        return;
+    }
+
+    if (Math.abs(distance) > scroller.clientHeight * 1.5) {
+        scroller.scrollTop = goal - Math.sign(distance) * scroller.clientHeight * 0.75;
+    }
+
+    scroller.scrollTo({ behavior: 'smooth', top: goal });
+
+    // Heights of lines never drawn are estimates, so the glide can stop short of the line.
+    window.setTimeout(() => {
+        if (view === editor && viewPath === path) {
+            editor.dispatch({ effects: EditorView.scrollIntoView(anchor, { y: 'nearest' }) });
+        }
+    }, 450);
+}
+
 function onChange(path: string, state: EditorState): void {
     const meta = files.get(path);
 
@@ -242,6 +278,8 @@ function onChange(path: string, state: EditorState): void {
     scheduleDraft(path);
 }
 
+// MARK: Buffers
+
 function onDefinition(definition: Definition): void {
     if (!definition.path) {
         showToast('That is defined outside this folder, in a library or the toolchain.');
@@ -251,8 +289,6 @@ function onDefinition(definition: Definition): void {
 
     void openFile(definition.path, { column: definition.column, line: definition.line });
 }
-
-// MARK: Buffers
 
 function onProblems(path: string, found: Problem[]): void {
     const { problems } = get();
@@ -290,16 +326,25 @@ function reveal(line: number, column: number): void {
         return;
     }
 
-    const { doc } = view.state;
+    const editor = view;
+    const { doc } = editor.state;
     const target = doc.line(Math.max(1, Math.min(line, doc.lines)));
     const anchor = Math.min(target.from + Math.max(0, column - 1), target.to);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    view.dispatch({
-        effects: EditorView.scrollIntoView(anchor, { y: 'center' }),
+    editor.dispatch({
+        effects: [
+            flashLine.of(target.from),
+            ...(still ? [EditorView.scrollIntoView(anchor, { y: 'center' })] : []),
+        ],
         selection: EditorSelection.cursor(anchor),
     });
-    view.focus();
-    updateCursor(view.state);
+    editor.focus();
+    updateCursor(editor.state);
+
+    if (!still) {
+        glideTo(editor, anchor);
+    }
 }
 
 function setDoc(path: string, patch: Partial<DocStatus>): void {
@@ -765,6 +810,19 @@ export async function initFolder(): Promise<void> {
     await api.watchFolder();
 }
 
+/** Files of this folder opened most recently, newest first. */
+export function recentFiles(): string[] {
+    try {
+        const session = JSON.parse(localStorage.getItem(sessionKey()) ?? 'null') as {
+            recent?: string[];
+        } | null;
+
+        return Array.isArray(session?.recent) ? session.recent : [];
+    } catch {
+        return [];
+    }
+}
+
 function clearDraft(path: string): void {
     window.clearTimeout(draftTimers.get(path));
 
@@ -825,9 +883,12 @@ async function restoreSession(): Promise<void> {
 
 function saveSession(): void {
     const { active, tabs } = get();
+    const recent = active
+        ? [active, ...recentFiles().filter((path) => path !== active)].slice(0, 8)
+        : recentFiles();
 
     try {
-        localStorage.setItem(sessionKey(), JSON.stringify({ active, tabs }));
+        localStorage.setItem(sessionKey(), JSON.stringify({ active, recent, tabs }));
     } catch {
         // Only the open tabs are lost.
     }

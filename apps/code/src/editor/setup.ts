@@ -30,6 +30,7 @@ import {
 import type { Settings } from '../lib/settings';
 import type { IntelligenceHooks } from './intelligence';
 
+import { flashField } from './flash';
 import { baseCompartment, baseFacet, changeGutter, hunkHandler, type HunkRequest } from './gutter';
 import { languageFor } from './languages';
 import { languageServerCompletions, languageServerSupport, serverLanguageFor } from './lsp';
@@ -93,6 +94,7 @@ export function createState(
             rectangularSelection(),
             crosshairCursor(),
             highlightActiveLine(),
+            flashField,
             highlightSelectionMatches(),
             search({ top: true }),
             keymap.of([
