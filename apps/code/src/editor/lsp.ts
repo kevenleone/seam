@@ -11,12 +11,12 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 
 import { api } from '../lib/api';
 import { getSettings, updateSettings } from '../lib/settings';
+import { hoverCard } from './hoverCard';
 import {
     COMPLETION_TYPES,
     type Definition,
     definitionNavigation,
     fallbackCompletions,
-    hoverCard,
     type HoverInfo,
     type IntelligenceHooks,
     type Problem,
@@ -203,7 +203,7 @@ export function languageServerCompletions(path: string, language: ServerLanguage
                 apply: plain(item.textEdit?.newText ?? item.insertText ?? item.label, item),
                 boost: 99 - Math.floor((index * 198) / Math.max(1, items.length)),
                 detail: item.detail,
-                info: () => completionInfo(client, item),
+                info: () => completionInfo(client, item, path),
                 label: item.label.trim(),
                 type: COMPLETION_TYPES[ITEM_KINDS[(item.kind ?? 1) - 1] ?? 'text'] ?? 'text',
             })),
@@ -270,7 +270,7 @@ export function languageServerSupport(
                 return info
                     ? {
                           above: true,
-                          create: () => ({ dom: hoverCard(info) }),
+                          create: () => ({ dom: hoverCard(info, path) }),
                           end: info.to,
                           pos: info.from,
                       }
@@ -327,6 +327,7 @@ function at(path: string, doc: Text, pos: number) {
 async function completionInfo(
     client: Client,
     item: LspCompletionItem,
+    path: string,
 ): Promise<HTMLElement | null> {
     let documentation = item.documentation;
 
@@ -341,14 +342,17 @@ async function completionInfo(
     const text = documentation ? markupText(documentation) : '';
 
     return item.detail || text
-        ? hoverCard({
-              definition: null,
-              documentation: text,
-              from: 0,
-              signature: item.detail ?? '',
-              tags: [],
-              to: 0,
-          })
+        ? hoverCard(
+              {
+                  definition: null,
+                  documentation: text,
+                  from: 0,
+                  signature: item.detail ?? '',
+                  tags: [],
+                  to: 0,
+              },
+              path,
+          )
         : null;
 }
 
@@ -761,10 +765,7 @@ async function toHover(
 
     const fence = /```[\w-]*\n([\s\S]*?)```/.exec(text);
     const signature = fence?.[1].trim() ?? '';
-    const documentation = (fence ? text.replace(fence[0], '') : text)
-        .replace(/^\s*---\s*$/gm, '')
-        .replace(/```[\w-]*\n?/g, '')
-        .trim();
+    const documentation = (fence ? text.replace(fence[0], '') : text).trim();
     const definition = await toDefinition(definitionResult);
 
     return {

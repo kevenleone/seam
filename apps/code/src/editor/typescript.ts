@@ -9,11 +9,11 @@ import { type Diagnostic, linter } from '@codemirror/lint';
 import { type EditorView, hoverTooltip } from '@codemirror/view';
 
 import { api } from '../lib/api';
+import { hoverCard } from './hoverCard';
 import {
     COMPLETION_TYPES,
     type Definition,
     definitionNavigation,
-    hoverCard,
     type HoverInfo,
     type IntelligenceHooks,
     type Problem,
@@ -157,7 +157,7 @@ export function typescriptSupport(path: string, hooks: IntelligenceHooks) {
 
                 return {
                     above: true,
-                    create: () => ({ dom: hoverCard(info) }),
+                    create: () => ({ dom: hoverCard(info, path) }),
                     end: info.to,
                     pos: info.from,
                 };
@@ -211,7 +211,7 @@ async function completionInfo(
     });
 
     return details?.signature
-        ? hoverCard({ ...details, definition: null, from: 0, tags: [], to: 0 })
+        ? hoverCard({ ...details, definition: null, from: 0, tags: [], to: 0 }, path)
         : null;
 }
 

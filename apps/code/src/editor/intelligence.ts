@@ -114,34 +114,3 @@ export async function fallbackCompletions(
 
     return null;
 }
-
-export function hoverCard(info: HoverInfo): HTMLElement {
-    const card = document.createElement('div');
-
-    card.className = 'hover-card';
-
-    if (info.signature) {
-        const code = document.createElement('code');
-
-        code.textContent = info.signature;
-        card.append(code);
-    }
-
-    const notes = [info.documentation, ...info.tags].filter(Boolean).join('\n\n');
-
-    if (notes) {
-        const text = document.createElement('p');
-
-        text.textContent = notes;
-        card.append(text);
-    }
-
-    if (info.definition?.path) {
-        const where = document.createElement('small');
-
-        where.textContent = `${info.definition.path}:${info.definition.line} · F12 or ⌘-click to go there`;
-        card.append(where);
-    }
-
-    return card;
-}
