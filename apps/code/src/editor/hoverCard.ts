@@ -13,6 +13,19 @@ const ENTITIES: Record<string, string> = {
     '&quot;': '"',
 };
 
+/** Colours a code block once Seam's highlighter has loaded; until then it stays plain text. */
+export function colour(target: HTMLElement, code: string, path: string, language?: string): void {
+    highlighter ??= import('../../../../src/lib/highlight');
+    void highlighter.then(({ highlightLines, languageFor }) => {
+        const name = (language && languageFor(`x.${language}`)) || languageFor(path);
+
+        if (name) {
+            // highlight.js escapes the text it is given.
+            target.innerHTML = highlightLines(code.split('\n'), name).join('\n');
+        }
+    });
+}
+
 /**
  * The card shown on hover and beside a completion: what the symbol is, its signature in the
  * file's own colours, its documentation as Markdown, and where it is defined.
@@ -62,19 +75,6 @@ export function hoverCard(info: HoverInfo, path: string): HTMLElement {
     }
 
     return card;
-}
-
-/** Colours a code block once Seam's highlighter has loaded; until then it stays plain text. */
-function colour(target: HTMLElement, code: string, path: string, language?: string): void {
-    highlighter ??= import('../../../../src/lib/highlight');
-    void highlighter.then(({ highlightLines, languageFor }) => {
-        const name = (language && languageFor(`x.${language}`)) || languageFor(path);
-
-        if (name) {
-            // highlight.js escapes the text it is given.
-            target.innerHTML = highlightLines(code.split('\n'), name).join('\n');
-        }
-    });
 }
 
 /** Turns `\_` and `&lt;` back into what they stand for. */

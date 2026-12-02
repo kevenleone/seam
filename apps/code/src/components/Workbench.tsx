@@ -44,6 +44,16 @@ export function Workbench({
     const panelOpen = useCode((state) => state.panelOpen);
     const settings = useSettings();
     const [width, setWidth] = useState(() => Number(localStorage.getItem(SIDE_WIDTH_KEY)) || 260);
+    const [resizing, setResizing] = useState(false);
+
+    useEffect(() => {
+        if (sideOpen && side === 'search') {
+            requestAnimationFrame(() =>
+                document.querySelector<HTMLInputElement>('#search-input')?.focus(),
+            );
+        }
+    }, [side, sideOpen]);
+
     const ready = useRef(false);
 
     useEffect(() => {
@@ -126,6 +136,20 @@ export function Workbench({
             if (event.ctrlKey && event.key === 'Tab') {
                 event.preventDefault();
                 void runCommand(event.shiftKey ? 'previous-tab' : 'next-tab');
+            } else if (
+                event.metaKey &&
+                !event.altKey &&
+                ['Digit0', 'Equal', 'Minus'].includes(event.code)
+            ) {
+                // ⌘+ is ⇧⌘= on most layouts, which the menu's ⌘= doesn't catch.
+                event.preventDefault();
+                void runCommand(
+                    event.code === 'Equal'
+                        ? 'zoom-in'
+                        : event.code === 'Minus'
+                          ? 'zoom-out'
+                          : 'zoom-reset',
+                );
             } else if (event.altKey && !event.metaKey && event.code === 'KeyZ') {
                 event.preventDefault();
                 void runCommand('toggle-wrap');
@@ -144,6 +168,8 @@ export function Workbench({
         const startX = event.clientX;
         const startWidth = width;
 
+        setResizing(true);
+
         const move = (moveEvent: PointerEvent): void => {
             setWidth(Math.max(180, Math.min(560, startWidth + moveEvent.clientX - startX)));
         };
@@ -151,6 +177,7 @@ export function Workbench({
         const up = (): void => {
             window.removeEventListener('pointermove', move);
             window.removeEventListener('pointerup', up);
+            setResizing(false);
             setWidth((current) => {
                 localStorage.setItem(SIDE_WIDTH_KEY, String(current));
 
@@ -273,11 +300,20 @@ export function Workbench({
                         <Icon name="gear" size={18} />
                     </button>
                 </nav>
+                {/* Kept mounted while closed so it can slide; the inner width stays put so its
+                    content is clipped rather than reflowed. */}
+                <div
+                    aria-hidden={!sideOpen}
+                    className={`flex min-h-0 shrink-0 overflow-hidden ${resizing ? '' : 'transition-[width] duration-200 ease-out motion-reduce:transition-none'}`}
+                    inert={!sideOpen}
+                    style={{ width: sideOpen ? width : 0 }}
+                >
+                    <div className="flex min-h-0 shrink-0" style={{ width }}>
+                        <Sidebar />
+                    </div>
+                </div>
                 {sideOpen ? (
                     <>
-                        <div className="flex min-h-0 shrink-0" style={{ width }}>
-                            <Sidebar />
-                        </div>
                         <div
                             aria-label="Resize sidebar"
                             aria-orientation="vertical"

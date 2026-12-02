@@ -25,6 +25,9 @@ export interface Settings {
 
 export type Theme = 'auto' | 'dark' | 'light';
 
+export const MIN_FONT_SIZE = 10;
+export const MAX_FONT_SIZE = 24;
+
 export const DEFAULT_SETTINGS: Settings = {
     accent: 'lavender',
     darkTheme: DEFAULT_THEME.dark,

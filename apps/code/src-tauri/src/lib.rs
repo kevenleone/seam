@@ -380,6 +380,18 @@ async fn format_file(
     Ok(format::format(&root, &path, &text).await)
 }
 
+/// Opens a web or mail link from a Markdown preview in the user's browser or mail app.
+#[tauri::command]
+async fn open_link(url: String) -> Result<(), String> {
+    let url = link::external(&url).ok_or("Only web and mail links open from here.")?;
+    tokio::process::Command::new("/usr/bin/open")
+        .arg(url.as_str())
+        .status()
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 /// Shows the folder in Seam, a separate app and process, the way Finder would open it there.
 #[tauri::command]
 async fn open_in_seam(window: Window, folders: State<'_, Folders>) -> Result<(), String> {
@@ -538,11 +550,20 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &item("show-changes", "Changes", Some("CmdOrCtrl+Shift+G"))?,
             &item("toggle-sidebar", "Toggle Sidebar", Some("CmdOrCtrl+B"))?,
             &item(
+                "toggle-preview",
+                "Toggle Markdown Preview",
+                Some("CmdOrCtrl+Shift+V"),
+            )?,
+            &item(
                 "toggle-panel",
                 "Toggle Terminal and Problems",
                 Some("Ctrl+`"),
             )?,
             &item("show-problems", "Problems", Some("CmdOrCtrl+Shift+M"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("zoom-in", "Bigger Code Text", Some("CmdOrCtrl+Equal"))?,
+            &item("zoom-out", "Smaller Code Text", Some("CmdOrCtrl+Minus"))?,
+            &item("zoom-reset", "Reset Code Text Size", Some("CmdOrCtrl+0"))?,
             &PredefinedMenuItem::separator(app)?,
             &item("toggle-theme", "Toggle Light and Dark", None)?,
             &PredefinedMenuItem::fullscreen(app, None)?,
@@ -643,6 +664,7 @@ pub fn run() {
             blame_line,
             format_file,
             open_in_seam,
+            open_link,
             watch_folder,
             open_folder_dialog,
             open_recent,
