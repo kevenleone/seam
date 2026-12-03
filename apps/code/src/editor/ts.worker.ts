@@ -40,7 +40,6 @@ let wanted = new Set<string>();
 const roots = new Set<string>();
 /** Every script in the folder, added once references or rename need the whole project. */
 const projectRoots = new Set<string>();
-let options: ts.CompilerOptions = DEFAULTS;
 let projectVersion = 0;
 /** Files arrived or vanished since the last answer, so earlier module lookups may be wrong. */
 let resolutionsStale = false;
@@ -62,58 +61,162 @@ const lookup = (path: string): 'known' | 'missing' | 'wanted' => {
 const textOf = (path: string): string | undefined =>
     known.get(path)?.text ?? libTexts.get(path) ?? undefined;
 
-// `hasInvalidatedResolutions` is honoured by the language service but missing from its public type.
-const host: ts.LanguageServiceHost & { hasInvalidatedResolutions: (path: string) => boolean } = {
-    directoryExists: (path) => {
-        const prefix = path.endsWith('/') ? path : `${path}/`;
+interface Project {
+    options: ts.CompilerOptions;
+    service: ts.LanguageService;
+}
 
-        if (prefix === LIB_ROOT || prefix === '/') {
-            return true;
-        }
+/** Thrown when a request needs files the worker hasn't been given yet; `wanted` names them. */
+class Pending extends Error {}
 
-        for (const file of known.keys()) {
-            if (file.startsWith(prefix)) {
-                return true;
+const CONFIG_NAMES = ['tsconfig.json', 'jsconfig.json'];
+const registry = ts.createDocumentRegistry();
+/** The nearest tsconfig of each folder ("" for none), once every candidate has been read. */
+const configOf = new Map<string, string>();
+/** A language service per tsconfig, as tsserver keeps one per project. */
+const projects = new Map<string, Project>();
+/** The files the configs were read from, extended ones included. */
+const configFiles = new Set<string>();
+
+const isConfig = (path: string): boolean =>
+    configFiles.has(path) || CONFIG_NAMES.some((name) => path.endsWith(`/${name}`));
+
+/** The tsconfig that governs `file`: the nearest one in its folder or above, as tsc finds it. */
+function configFor(file: string): string {
+    const folder = file.slice(0, file.lastIndexOf('/') + 1);
+    const cached = configOf.get(folder);
+
+    if (cached !== undefined) {
+        return cached;
+    }
+
+    const folders: string[] = [];
+
+    for (let current = folder; current; current = parentOf(current)) {
+        folders.push(current);
+    }
+
+    // Every candidate is looked up before deciding, so a cold start asks for all of them in one round.
+    const states = folders.map((current) =>
+        CONFIG_NAMES.map((name) => [current + name, lookup(current + name)] as const),
+    );
+    let found = '';
+
+    search: for (const candidates of states) {
+        for (const [candidate, state] of candidates) {
+            if (state === 'wanted') {
+                throw new Pending();
+            }
+
+            if (state === 'known') {
+                found = candidate;
+                break search;
             }
         }
+    }
 
-        // Unknown folders are assumed to exist; the files probed inside them are then asked for.
-        return true;
-    },
-    fileExists: (path) => lookup(path) === 'known',
-    getCompilationSettings: () => options,
-    getCurrentDirectory: () => '/',
-    getDefaultLibFileName: (settings) => LIB_ROOT + ts.getDefaultLibFileName(settings),
-    getDirectories: () => [],
-    getProjectVersion: () => String(projectVersion),
-    getScriptFileNames: () => [...new Set([...roots, ...projectRoots])],
-    getScriptSnapshot: (path) => {
-        if (lookup(path) !== 'known') {
-            return undefined;
-        }
+    configOf.set(folder, found);
 
-        return ts.ScriptSnapshot.fromString(textOf(path)!);
-    },
-    getScriptVersion: (path) => String(known.get(path)?.version ?? 0),
-    hasInvalidatedResolutions: () => resolutionsStale,
-    readFile: (path) => (lookup(path) === 'known' ? textOf(path) : undefined),
-    useCaseSensitiveFileNames: () => true,
-};
+    return found;
+}
 
-const service = ts.createLanguageService(host, ts.createDocumentRegistry());
+function hostFor(config: string, options: ts.CompilerOptions): ts.LanguageServiceHost {
+    // `hasInvalidatedResolutions` is honoured by the language service but missing from its public type.
+    const host: ts.LanguageServiceHost & { hasInvalidatedResolutions: () => boolean } = {
+        directoryExists: () => true,
+        fileExists: (path) => lookup(path) === 'known',
+        getCompilationSettings: () => options,
+        getCurrentDirectory: () => (config ? parentOf(config) : '/'),
+        getDefaultLibFileName: (settings) => LIB_ROOT + ts.getDefaultLibFileName(settings),
+        getDirectories: () => [],
+        getProjectVersion: () => String(projectVersion),
+        getScriptFileNames: () =>
+            [...new Set([...roots, ...projectRoots])].filter((file) => {
+                try {
+                    return configFor(file) === config;
+                } catch {
+                    return false;
+                }
+            }),
+        getScriptSnapshot: (path) =>
+            lookup(path) === 'known' ? ts.ScriptSnapshot.fromString(textOf(path)!) : undefined,
+        getScriptVersion: (path) => String(known.get(path)?.version ?? 0),
+        hasInvalidatedResolutions: () => resolutionsStale,
+        readFile: (path) => (lookup(path) === 'known' ? textOf(path) : undefined),
+        useCaseSensitiveFileNames: () => true,
+    };
 
-function readConfig(text: string): void {
-    const parsed = ts.parseConfigFileTextToJson('/tsconfig.json', text);
-    const compilerOptions = (parsed.config as { compilerOptions?: object } | undefined)
-        ?.compilerOptions;
-    const converted = ts.convertCompilerOptionsFromJson(compilerOptions ?? {}, '/');
+    return host;
+}
 
-    options = { ...DEFAULTS, ...converted.options, noEmit: true };
-    projectVersion++;
+/** "/a/b/" → "/a/", and "/" → "". */
+function parentOf(folder: string): string {
+    const trimmed = folder.endsWith('/') ? folder.slice(0, -1) : folder;
+
+    return trimmed ? trimmed.slice(0, trimmed.lastIndexOf('/') + 1) : '';
+}
+
+function project(config: string): Project {
+    const existing = projects.get(config);
+
+    if (existing) {
+        return existing;
+    }
+
+    const options = config ? readConfig(config) : DEFAULTS;
+    const created = {
+        options,
+        service: ts.createLanguageService(hostFor(config, options), registry),
+    };
+
+    projects.set(config, created);
+
+    return created;
+}
+
+/** The config's options with `extends` followed and paths taken from its own folder, as tsc reads them. */
+function readConfig(config: string): ts.CompilerOptions {
+    const before = wanted.size;
+    const json: unknown = ts.parseConfigFileTextToJson(config, textOf(config) ?? '').config ?? {};
+    const parsed = ts.parseJsonConfigFileContent(
+        json,
+        {
+            fileExists: (path) => lookup(path) === 'known',
+            readDirectory: () => [],
+            readFile: (path) => {
+                configFiles.add(path);
+
+                return lookup(path) === 'known' ? textOf(path) : undefined;
+            },
+            useCaseSensitiveFileNames: true,
+        },
+        parentOf(config),
+        undefined,
+        config,
+    );
+
+    configFiles.add(config);
+
+    if (wanted.size > before) {
+        throw new Pending();
+    }
+
+    return { ...DEFAULTS, ...parsed.options, noEmit: true };
+}
+
+function resetProjects(): void {
+    projects.forEach((existing) => existing.service.dispose());
+    projects.clear();
+    configOf.clear();
+    configFiles.clear();
 }
 
 function setFile(path: string, text: null | string): void {
     const current = known.get(path);
+
+    if (isConfig(path) && (current ? current.text !== text : text !== null && missing.has(path))) {
+        resetProjects();
+    }
 
     if (text === null) {
         if (current || !missing.has(path)) {
@@ -151,6 +254,7 @@ interface WorkerEdit {
 
 function answer(request: TsRequest): unknown {
     const path = `/${'path' in request ? request.path : ''}`;
+    const service = (): ts.LanguageService => project(configFor(path)).service;
 
     switch (request.kind) {
         case 'close':
@@ -161,8 +265,8 @@ function answer(request: TsRequest): unknown {
 
         case 'codeActions': {
             const diagnostics = [
-                ...service.getSyntacticDiagnostics(path),
-                ...service.getSemanticDiagnostics(path),
+                ...service().getSyntacticDiagnostics(path),
+                ...service().getSemanticDiagnostics(path),
             ].filter(
                 (diagnostic) =>
                     diagnostic.start !== undefined &&
@@ -174,7 +278,7 @@ function answer(request: TsRequest): unknown {
 
             for (const diagnostic of diagnostics) {
                 const start = diagnostic.start ?? 0;
-                const fixes = service.getCodeFixesAtPosition(
+                const fixes = service().getCodeFixesAtPosition(
                     path,
                     start,
                     start + (diagnostic.length ?? 0),
@@ -191,7 +295,7 @@ function answer(request: TsRequest): unknown {
                 }
             }
 
-            const organized = service.organizeImports(
+            const organized = service().organizeImports(
                 { fileName: path, type: 'file' },
                 FORMAT,
                 PREFERENCES,
@@ -205,7 +309,7 @@ function answer(request: TsRequest): unknown {
         }
 
         case 'completionDetails': {
-            const details = service.getCompletionEntryDetails(
+            const details = service().getCompletionEntryDetails(
                 path,
                 request.pos,
                 request.name,
@@ -224,7 +328,7 @@ function answer(request: TsRequest): unknown {
         }
 
         case 'completions': {
-            const completions = service.getCompletionsAtPosition(path, request.pos, {
+            const completions = service().getCompletionsAtPosition(path, request.pos, {
                 includeAutomaticOptionalChainCompletions: true,
                 includeCompletionsWithInsertText: true,
             });
@@ -242,13 +346,8 @@ function answer(request: TsRequest): unknown {
                 : null;
         }
 
-        case 'config':
-            readConfig(request.text);
-
-            return null;
-
         case 'definition': {
-            const definitions = service.getDefinitionAtPosition(path, request.pos) ?? [];
+            const definitions = service().getDefinitionAtPosition(path, request.pos) ?? [];
             const first = definitions[0];
 
             return first ? location(first) : null;
@@ -256,8 +355,8 @@ function answer(request: TsRequest): unknown {
 
         case 'diagnostics': {
             const diagnostics = [
-                ...service.getSyntacticDiagnostics(path),
-                ...service.getSemanticDiagnostics(path),
+                ...service().getSyntacticDiagnostics(path),
+                ...service().getSemanticDiagnostics(path),
             ];
 
             return diagnostics.map((diagnostic) => ({
@@ -288,6 +387,10 @@ function answer(request: TsRequest): unknown {
                     continue;
                 }
 
+                if (isConfig(`/${file}`)) {
+                    resetProjects();
+                }
+
                 if (known.delete(`/${file}`) || missing.delete(`/${file}`)) {
                     projectVersion++;
                 }
@@ -296,13 +399,13 @@ function answer(request: TsRequest): unknown {
             return null;
 
         case 'hover': {
-            const info = service.getQuickInfoAtPosition(path, request.pos);
+            const info = service().getQuickInfoAtPosition(path, request.pos);
 
             if (!info) {
                 return null;
             }
 
-            const definition = service.getDefinitionAtPosition(path, request.pos)?.[0];
+            const definition = service().getDefinitionAtPosition(path, request.pos)?.[0];
 
             return {
                 definition: definition ? location(definition) : null,
@@ -320,7 +423,7 @@ function answer(request: TsRequest): unknown {
         case 'inlayHints': {
             const length = Math.max(0, request.to - request.from);
 
-            return service
+            return service()
                 .provideInlayHints(path, { length, start: request.from }, INLAY_PREFERENCES)
                 .map((hint) => ({
                     kind:
@@ -338,10 +441,31 @@ function answer(request: TsRequest): unknown {
                 }));
         }
 
-        case 'navigateTo':
-            return service
-                .getNavigateToItems(request.search, 200, undefined, true)
-                .filter((item) => !item.fileName.startsWith(LIB_ROOT))
+        case 'navigateTo': {
+            const configs = new Set([...roots, ...projectRoots].map(configFor));
+            const seen = new Set<string>();
+
+            return [...configs]
+                .flatMap((config) =>
+                    project(config).service.getNavigateToItems(
+                        request.search,
+                        200,
+                        undefined,
+                        true,
+                    ),
+                )
+                .filter((item) => {
+                    const key = `${item.fileName}:${item.textSpan.start}`;
+
+                    if (item.fileName.startsWith(LIB_ROOT) || seen.has(key)) {
+                        return false;
+                    }
+
+                    seen.add(key);
+
+                    return true;
+                })
+                .slice(0, 200)
                 .map((item) => ({
                     ...location(item),
                     container: item.containerName,
@@ -349,6 +473,7 @@ function answer(request: TsRequest): unknown {
                     name: item.name,
                     path: item.fileName.slice(1),
                 }));
+        }
 
         case 'open':
             roots.add(path);
@@ -357,7 +482,7 @@ function answer(request: TsRequest): unknown {
             return null;
 
         case 'prepareRename': {
-            const info = service.getRenameInfo(path, request.pos, PREFERENCES);
+            const info = service().getRenameInfo(path, request.pos, PREFERENCES);
 
             return info.canRename
                 ? {
@@ -378,7 +503,7 @@ function answer(request: TsRequest): unknown {
             return null;
 
         case 'references':
-            return (service.getReferencesAtPosition(path, request.pos) ?? [])
+            return (service().getReferencesAtPosition(path, request.pos) ?? [])
                 .filter((entry) => !entry.fileName.startsWith(LIB_ROOT))
                 .map((entry) => ({
                     ...location(entry),
@@ -388,7 +513,7 @@ function answer(request: TsRequest): unknown {
 
         case 'rename': {
             const found =
-                service.findRenameLocations(path, request.pos, false, false, PREFERENCES) ?? [];
+                service().findRenameLocations(path, request.pos, false, false, PREFERENCES) ?? [];
 
             return found
                 .filter((entry) => !entry.fileName.startsWith(LIB_ROOT))
@@ -399,7 +524,7 @@ function answer(request: TsRequest): unknown {
         }
 
         case 'signature': {
-            const help = service.getSignatureHelpItems(path, request.pos, {});
+            const help = service().getSignatureHelpItems(path, request.pos, {});
             const item = help?.items[help.selectedItemIndex];
 
             if (!help || !item) {
@@ -508,7 +633,16 @@ self.onmessage = (event: MessageEvent<{ id: number; request: TsRequest }>) => {
     wanted = new Set();
 
     try {
-        const result = answer(request);
+        let result: unknown = null;
+
+        try {
+            result = answer(request);
+        } catch (error) {
+            if (!(error instanceof Pending)) {
+                throw error;
+            }
+        }
+
         const need = [...wanted]
             .filter((path) => !path.startsWith(LIB_ROOT))
             .map((path) => path.slice(1));

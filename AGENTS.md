@@ -201,7 +201,8 @@ Seam the way Finder would (`open -b app.seam.desktop <folder>`). It never embeds
   `lsp.rs` runs rust-analyzer, gopls and pyright the same way and only frames
   their JSON-RPC; the client is `src/editor/lsp.ts`. They start only in folders
   the user trusts, since they build the project. TypeScript needs no server: its
-  own language service runs in a worker (`src/editor/ts.worker.ts`).
+  own language service runs in a worker (`src/editor/ts.worker.ts`), one per
+  tsconfig, each file under its nearest, as tsserver does.
   References, rename, parameter hints and quick fixes (`src/editor/refactor.ts`) ask
   whichever of the two answers a file. Their edits land as unsaved changes in each
   file (`applyEdits` in `lib/store.ts`), never straight on disk, so saving keeps its checks.
