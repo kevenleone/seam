@@ -35,7 +35,6 @@ export type TsRequest =
     | { kind: 'close'; path: string }
     | { kind: 'completionDetails'; name: string; path: string; pos: number; source?: string }
     | { kind: 'completions'; path: string; pos: number }
-    | { kind: 'config'; text: string }
     | { kind: 'definition'; path: string; pos: number }
     | { kind: 'diagnostics'; path: string }
     | { kind: 'forget'; paths: string[] }
@@ -61,8 +60,8 @@ interface WorkerDiagnostic {
     to: number;
 }
 
-// Enough rounds for a package import: its folder, package.json, then the typings it names.
-const MAX_ROUNDS = 12;
+// Each round reads one level deeper in the import graph; a server importing Prisma or pg needs ~25.
+const MAX_ROUNDS = 64;
 
 let worker: null | Worker = null;
 let nextId = 0;
@@ -315,7 +314,7 @@ function refactorer(path: string): Refactorer {
     };
 }
 
-async function start(): Promise<void> {
+function start(): Promise<void> {
     worker = new Worker(new URL('./ts.worker.ts', import.meta.url), { type: 'module' });
 
     worker.onmessage = (event: MessageEvent<TsResponse>) => {
@@ -323,12 +322,7 @@ async function start(): Promise<void> {
         waiting.delete(event.data.id);
     };
 
-    const [tsconfig, jsconfig] = await api.readTexts(['tsconfig.json', 'jsconfig.json']);
-    const config = tsconfig ?? jsconfig;
-
-    if (config) {
-        await post({ kind: 'config', text: config });
-    }
+    return Promise.resolve();
 }
 
 async function sync(path: string, doc: Text): Promise<void> {
