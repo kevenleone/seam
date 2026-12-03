@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.16.0](https://github.com/kevenleone/seam/compare/v0.15.0...v0.16.0) (2026-12-03)
+
+
+### Features
+
+* **code:** compare a file with the last commit ([1f9e6f2](https://github.com/kevenleone/seam/commit/1f9e6f2bfcfb75eb66197a0cf7556c6118ea0efa))
+* **code:** find references, rename, parameter hints and quick fixes ([cc8b7be](https://github.com/kevenleone/seam/commit/cc8b7bebb443046c59125e491191bcd7f9193493))
+* **code:** inline git blame on the cursor's line ([364af9d](https://github.com/kevenleone/seam/commit/364af9dab83addf53dc3b6ef99a834f4c57388ef))
+* **code:** sliding sidebar, Markdown preview and code text zoom ([e3aa8f2](https://github.com/kevenleone/seam/commit/e3aa8f2efb83228970c9d7d1c4c380226b0ebdcf))
+* **code:** workspace symbols and inlay hints ([f2f4f0d](https://github.com/kevenleone/seam/commit/f2f4f0dbdfedb8203e7218e07ca505dc72b79918))
+
+
+### Bug Fixes
+
+* **code:** blame and inlay hints no longer push the cursor ([0542233](https://github.com/kevenleone/seam/commit/0542233ad0d6845b675636ecd9604cb23d7b5eec))
+* **code:** keep rust-analyzer's builds out of the project ([cf5726f](https://github.com/kevenleone/seam/commit/cf5726f58a54ef3f49370eec131220b43651e7ce))
+* **code:** resolve imports with each file's nearest tsconfig ([ba02f8f](https://github.com/kevenleone/seam/commit/ba02f8f16f8a265b6b50082bd7317a52272f3855))
+
+
+### Documentation
+
+* describe how Seam Code applies refactoring edits ([eb4b89f](https://github.com/kevenleone/seam/commit/eb4b89f1d244e65995de3be7ae5d3ec3a9d8ae77))
+
 ## [0.15.0](https://github.com/kevenleone/seam/compare/v0.14.0...v0.15.0) (2026-12-02)
 
 
